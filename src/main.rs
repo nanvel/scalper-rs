@@ -119,8 +119,8 @@ fn main() {
     while window.is_open() && !window.is_key_down(Key::Escape) {
         force_redraw = force_redraw || consume_orders(&mut trader);
 
-        if trader.bid.is_some() && trader.ask.is_some() {
-            for alert in alerts.scan(trader.bid.unwrap(), trader.ask.unwrap()) {
+        if let (Some(bid), Some(ask)) = (trader.bid, trader.ask) {
+            for alert in alerts.scan(bid, ask) {
                 logs_sender
                     .send(Log::new(
                         LogLevel::Info,
@@ -162,9 +162,7 @@ fn main() {
         let opening_key_pressed = window.is_key_pressed(Key::Equal, minifb::KeyRepeat::No)
             || window.is_key_pressed(Key::Minus, minifb::KeyRepeat::No)
             || window.is_key_pressed(Key::R, minifb::KeyRepeat::No)
-            || (ctrl_pressed
-                && window.get_mouse_down(MouseButton::Left)
-                && !left_was_pressed);
+            || (ctrl_pressed && window.get_mouse_down(MouseButton::Left) && !left_was_pressed);
         if opening_key_pressed && !trader.is_online() {
             logs_sender
                 .send(Log::new(
@@ -175,28 +173,28 @@ fn main() {
                 .ok();
         }
 
-        if window.is_key_pressed(Key::Equal, minifb::KeyRepeat::No) {
-            if let Some(new_order) = trader.market_buy() {
-                exchange.place_order(new_order);
-            }
+        if window.is_key_pressed(Key::Equal, minifb::KeyRepeat::No)
+            && let Some(new_order) = trader.market_buy()
+        {
+            exchange.place_order(new_order);
         }
 
-        if window.is_key_pressed(Key::Minus, minifb::KeyRepeat::No) {
-            if let Some(new_order) = trader.market_sell() {
-                exchange.place_order(new_order);
-            }
+        if window.is_key_pressed(Key::Minus, minifb::KeyRepeat::No)
+            && let Some(new_order) = trader.market_sell()
+        {
+            exchange.place_order(new_order);
         }
 
-        if window.is_key_pressed(Key::Key0, minifb::KeyRepeat::No) {
-            if let Some(new_order) = trader.flat() {
-                exchange.place_order(new_order);
-            }
+        if window.is_key_pressed(Key::Key0, minifb::KeyRepeat::No)
+            && let Some(new_order) = trader.flat()
+        {
+            exchange.place_order(new_order);
         }
 
-        if window.is_key_pressed(Key::R, minifb::KeyRepeat::No) {
-            if let Some(new_order) = trader.reverse() {
-                exchange.place_order(new_order);
-            }
+        if window.is_key_pressed(Key::R, minifb::KeyRepeat::No)
+            && let Some(new_order) = trader.reverse()
+        {
+            exchange.place_order(new_order);
         }
 
         if window.is_key_pressed(Key::N, minifb::KeyRepeat::No) {
@@ -233,33 +231,34 @@ fn main() {
         }
 
         let left_pressed = window.get_mouse_down(MouseButton::Left);
-        if left_pressed && !left_was_pressed {
-            if let Some((_x, y)) = window.get_mouse_pos(MouseMode::Clamp) {
-                let price = renderer.px_to_price(y as i32);
-                if ctrl_pressed {
-                    if price > Decimal::ZERO {
-                        if shift_pressed {
-                            if let Some(new_order) = trader.stop(price) {
-                                exchange.place_order(new_order);
-                            }
-                        } else {
-                            if let Some(new_order) = trader.limit(price) {
-                                exchange.place_order(new_order);
-                            }
-                        };
-                        force_redraw = true;
-                    }
-                } else if shift_pressed && trader.bid.is_some() {
-                    alerts.add_alert(
-                        price,
-                        if trader.bid.unwrap() >= price {
-                            AlertTriggerType::Lte
-                        } else {
-                            AlertTriggerType::Gte
-                        },
-                    );
+        if left_pressed
+            && !left_was_pressed
+            && let Some((_x, y)) = window.get_mouse_pos(MouseMode::Clamp)
+        {
+            let price = renderer.px_to_price(y as i32);
+            if ctrl_pressed {
+                if price > Decimal::ZERO {
+                    if shift_pressed {
+                        if let Some(new_order) = trader.stop(price) {
+                            exchange.place_order(new_order);
+                        }
+                    } else {
+                        if let Some(new_order) = trader.limit(price) {
+                            exchange.place_order(new_order);
+                        }
+                    };
                     force_redraw = true;
                 }
+            } else if shift_pressed && trader.bid.is_some() {
+                alerts.add_alert(
+                    price,
+                    if trader.bid.unwrap() >= price {
+                        AlertTriggerType::Lte
+                    } else {
+                        AlertTriggerType::Gte
+                    },
+                );
+                force_redraw = true;
             }
         }
         left_was_pressed = left_pressed;

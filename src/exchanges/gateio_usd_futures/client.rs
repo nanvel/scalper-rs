@@ -18,23 +18,23 @@ pub struct GateioClient {
 
 #[derive(Debug)]
 pub enum GateioError {
-    ReqwestError(reqwest::Error),
-    ParseError(String),
-    ApiError { label: String, message: String },
+    Reqwest(reqwest::Error),
+    Parse(String),
+    Api { label: String, message: String },
 }
 
 impl From<reqwest::Error> for GateioError {
     fn from(err: reqwest::Error) -> Self {
-        GateioError::ReqwestError(err)
+        GateioError::Reqwest(err)
     }
 }
 
 impl std::fmt::Display for GateioError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            GateioError::ReqwestError(e) => write!(f, "Request error: {}", e),
-            GateioError::ParseError(e) => write!(f, "Parse error: {}", e),
-            GateioError::ApiError { label, message } => {
+            GateioError::Reqwest(e) => write!(f, "Request error: {}", e),
+            GateioError::Parse(e) => write!(f, "Parse error: {}", e),
+            GateioError::Api { label, message } => {
                 write!(f, "API error {}: {}", label, message)
             }
         }
@@ -61,16 +61,16 @@ impl GateioClient {
 
         if status.is_success() {
             serde_json::from_str(&text).map_err(|e| {
-                GateioError::ParseError(format!("Failed to parse response: {}. Body: {}", e, text))
+                GateioError::Parse(format!("Failed to parse response: {}. Body: {}", e, text))
             })
         } else {
             if let Ok(api_error) = serde_json::from_str::<ApiError>(&text) {
-                Err(GateioError::ApiError {
+                Err(GateioError::Api {
                     label: api_error.label,
                     message: api_error.message,
                 })
             } else {
-                Err(GateioError::ApiError {
+                Err(GateioError::Api {
                     label: status.as_u16().to_string(),
                     message: text,
                 })
@@ -181,10 +181,6 @@ impl GateioClient {
         ];
 
         self.get_public(&endpoint, Some(&params)).await
-    }
-
-    pub fn get_contract_stats_sync(&self, limit: usize) -> Result<Vec<ContractStats>> {
-        self.runtime.block_on(self.get_contract_stats(limit))
     }
 
     // === Private API endpoints (require authentication) ===

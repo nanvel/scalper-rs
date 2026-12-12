@@ -12,7 +12,7 @@ use tokio_tungstenite::{connect_async, tungstenite::protocol::Message};
 
 pub async fn start_orders_stream(
     client: &BinanceClient,
-    symbol: &String,
+    symbol: &str,
     logs_sender: &Sender<Log>,
     orders_sender: Sender<Order>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -200,7 +200,10 @@ mod tests {
 
     #[test]
     fn unknown_order_type_is_ignored() {
-        assert!(parse_execution_report(&report(with("o", json!("TAKE_PROFIT_MARKET"))), &FEES).is_none());
+        assert!(
+            parse_execution_report(&report(with("o", json!("TAKE_PROFIT_MARKET"))), &FEES)
+                .is_none()
+        );
     }
 
     #[test]

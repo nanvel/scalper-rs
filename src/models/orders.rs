@@ -48,36 +48,6 @@ pub struct Order {
     pub is_update: bool,
 }
 
-impl Order {
-    pub fn new(
-        id: String,
-        order_type: OrderType,
-        order_side: OrderSide,
-        order_status: OrderStatus,
-        quantity: Decimal,
-        executed_quantity: Decimal,
-        price: Decimal,
-        average_price: Decimal,
-        commission: Decimal,
-        timestamp: Timestamp,
-        is_update: bool,
-    ) -> Self {
-        Self {
-            id,
-            order_type,
-            order_side,
-            order_status,
-            quantity,
-            executed_quantity,
-            price,
-            average_price,
-            commission,
-            timestamp,
-            is_update,
-        }
-    }
-}
-
 impl Display for Order {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -297,7 +267,13 @@ pub(crate) mod tests {
     fn canceled_partial_fill_counts_in_balance() {
         let mut o = Orders::new();
         o.consume(order("1", OrderSide::Buy, OrderStatus::Pending, "0", false));
-        o.consume(order("1", OrderSide::Buy, OrderStatus::Canceled, "0.4", true));
+        o.consume(order(
+            "1",
+            OrderSide::Buy,
+            OrderStatus::Canceled,
+            "0.4",
+            true,
+        ));
         assert_eq!(o.base_balance(), dec("0.4"));
         assert_eq!(o.last_closed().unwrap().id, "1");
     }
@@ -314,8 +290,20 @@ pub(crate) mod tests {
     #[test]
     fn stale_pending_update_does_not_regress_partial_fill() {
         let mut o = Orders::new();
-        o.consume(order("1", OrderSide::Buy, OrderStatus::Pending, "0.5", false));
-        o.consume(order("1", OrderSide::Buy, OrderStatus::Pending, "0.2", true));
+        o.consume(order(
+            "1",
+            OrderSide::Buy,
+            OrderStatus::Pending,
+            "0.5",
+            false,
+        ));
+        o.consume(order(
+            "1",
+            OrderSide::Buy,
+            OrderStatus::Pending,
+            "0.2",
+            true,
+        ));
         assert_eq!(o.base_balance(), dec("0.5"));
     }
 
@@ -331,7 +319,13 @@ pub(crate) mod tests {
     fn orphans_are_bounded() {
         let mut o = Orders::new();
         for i in 0..300 {
-            o.consume(order(&i.to_string(), OrderSide::Buy, OrderStatus::Filled, "1", true));
+            o.consume(order(
+                &i.to_string(),
+                OrderSide::Buy,
+                OrderStatus::Filled,
+                "1",
+                true,
+            ));
         }
         assert_eq!(o.orphans.len(), 256);
     }

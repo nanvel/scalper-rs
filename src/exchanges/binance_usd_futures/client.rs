@@ -207,7 +207,7 @@ impl BinanceClient {
                 let mut m_n = Decimal::ZERO;
                 for filter in sym.filters {
                     match filter {
-                        Filter::PriceFilter { tick_size } => {
+                        Filter::Price { tick_size } => {
                             t_s = tick_size.parse().unwrap();
                         }
                         Filter::MinNotional { notional } => {
@@ -319,7 +319,9 @@ impl BinanceClient {
             ("symbol", self.symbol.clone()),
             ("orderId", order_id.to_string()),
         ];
-        let resp: BinanceOrder = self.send_signed(Method::GET, "/fapi/v1/order", params).await?;
+        let resp: BinanceOrder = self
+            .send_signed(Method::GET, "/fapi/v1/order", params)
+            .await?;
 
         let order_type = match resp.order_type.as_str() {
             "MARKET" => OrderType::Market,
@@ -362,7 +364,9 @@ impl BinanceClient {
 
     pub async fn place_order(&self, order: NewOrder) -> Result<Order> {
         let params = order_params(&self.symbol, &order)?;
-        let resp: BinanceOrder = self.send_signed(Method::POST, "/fapi/v1/order", params).await?;
+        let resp: BinanceOrder = self
+            .send_signed(Method::POST, "/fapi/v1/order", params)
+            .await?;
 
         let order_status = parse_order_status(&resp.status);
 
@@ -393,7 +397,9 @@ impl BinanceClient {
             ("symbol", self.symbol.clone()),
             ("orderId", order.id.to_string()),
         ];
-        let resp: BinanceOrder = self.send_signed(Method::DELETE, "/fapi/v1/order", params).await?;
+        let resp: BinanceOrder = self
+            .send_signed(Method::DELETE, "/fapi/v1/order", params)
+            .await?;
 
         let order_type = match resp.order_type.as_str() {
             "MARKET" => OrderType::Market,
@@ -450,7 +456,9 @@ impl BinanceClient {
             ("triggerPrice", trigger_price.to_string()),
         ];
 
-        let resp: BinanceStopOrder = self.send_signed(Method::POST, "/fapi/v1/algoOrder", params).await?;
+        let resp: BinanceStopOrder = self
+            .send_signed(Method::POST, "/fapi/v1/algoOrder", params)
+            .await?;
 
         Ok(Order {
             id: format!("algo-{}", resp.algo_id),
@@ -481,7 +489,9 @@ impl BinanceClient {
             ("symbol", self.symbol.clone()),
             ("algoId", algo_id.to_string()),
         ];
-        let _: BinanceCancelStopOrder = self.send_signed(Method::DELETE, "/fapi/v1/algoOrder", params).await?;
+        let _: BinanceCancelStopOrder = self
+            .send_signed(Method::DELETE, "/fapi/v1/algoOrder", params)
+            .await?;
 
         Ok(Order {
             id: order.id.to_string(),
@@ -490,7 +500,7 @@ impl BinanceClient {
             order_status: OrderStatus::Canceled,
             quantity: Decimal::ZERO,
             executed_quantity: Decimal::ZERO,
-            price: order.price.clone(),
+            price: order.price,
             average_price: Decimal::ZERO,
             commission: Decimal::ZERO,
             timestamp: Timestamp::now(),
@@ -503,7 +513,9 @@ impl BinanceClient {
     }
 
     pub async fn create_listen_key(&self) -> Result<String> {
-        let listen_key_resp: ListenKey = self.send_signed(Method::POST, "/fapi/v1/listenKey", vec![]).await?;
+        let listen_key_resp: ListenKey = self
+            .send_signed(Method::POST, "/fapi/v1/listenKey", vec![])
+            .await?;
         Ok(listen_key_resp.listen_key)
     }
 
@@ -536,7 +548,7 @@ pub struct SymbolInfo {
 #[serde(tag = "filterType")]
 pub enum Filter {
     #[serde(rename = "PRICE_FILTER")]
-    PriceFilter {
+    Price {
         #[serde(rename = "tickSize")]
         tick_size: String,
     },
@@ -592,6 +604,7 @@ pub struct BinanceStopOrder {
 
 #[derive(Deserialize)]
 pub struct BinanceCancelStopOrder {
+    #[allow(dead_code)] // only validates the response shape
     #[serde(rename = "algoId")]
     pub algo_id: u64,
 }
@@ -651,7 +664,10 @@ mod tests {
     }
 
     fn get<'a>(params: &'a [(&'static str, String)], key: &str) -> Option<&'a str> {
-        params.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str())
+        params
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v.as_str())
     }
 
     #[test]

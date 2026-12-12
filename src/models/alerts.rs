@@ -41,8 +41,8 @@ impl Alerts {
                 AlertTriggerType::Lte => bid <= alert.price,
             };
             if triggered {
-                self.last_triggered = Some(alert.clone());
-                triggered_alerts.push(alert.clone());
+                self.last_triggered = Some(*alert);
+                triggered_alerts.push(*alert);
             }
             !triggered
         });

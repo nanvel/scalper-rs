@@ -4,11 +4,11 @@ use super::open_interest_stream::start_open_interest_stream;
 use super::orders_stream::start_orders_stream;
 use crate::exchanges::base::exchange::Exchange;
 use crate::exchanges::base::pending::PendingTasks;
-use crate::utils::retry::run_forever;
 use crate::models::{
     CandlesState, Interval, Log, LogLevel, NewOrder, OpenInterestState, Order, OrderBookState,
     OrderFlowState, OrderType, SharedCandlesState, SharedState, Symbol,
 };
+use crate::utils::retry::run_forever;
 use std::sync::{Arc, RwLock, mpsc::Sender};
 use std::thread;
 use std::time::Duration;
@@ -67,7 +67,9 @@ impl Exchange for BinanceUSDFuturesExchange {
                 sleep(Duration::from_mins(30)).await;
                 if client.has_auth() {
                     let log = match client.refresh_listen_key().await {
-                        Ok(()) => Log::new(LogLevel::Info, "Refreshed listen key".to_string(), None),
+                        Ok(()) => {
+                            Log::new(LogLevel::Info, "Refreshed listen key".to_string(), None)
+                        }
                         Err(e) => Log::new(
                             LogLevel::Warning("AUTH".to_string(), Some(5)),
                             format!("Failed to refresh listen key: {}", e),
@@ -136,7 +138,7 @@ impl Exchange for BinanceUSDFuturesExchange {
         ))
     }
 
-    fn stop(&mut self) -> () {
+    fn stop(&mut self) {
         if !self.pending.wait(Duration::from_secs(10)) {
             self.logs_sender
                 .send(Log::new(
@@ -156,7 +158,7 @@ impl Exchange for BinanceUSDFuturesExchange {
         self.handle = None;
     }
 
-    fn set_interval(&self, interval: Interval) -> () {
+    fn set_interval(&self, interval: Interval) {
         let Some(shared_candles_state) = self.shared_candles_state.clone() else {
             return;
         };
@@ -165,26 +167,28 @@ impl Exchange for BinanceUSDFuturesExchange {
         let client = self.client.clone();
         let logs_sender = self.logs_sender.clone();
         let limit = self.candles_limit;
-        thread::spawn(move || match client.get_candles_sync(interval_str(interval), limit) {
-            Ok(candles) => {
-                shared_candles_state
-                    .write()
-                    .unwrap()
-                    .replace_history(interval, candles);
-            }
-            Err(e) => {
-                logs_sender
-                    .send(Log::new(
-                        LogLevel::Warning("CANDLES".to_string(), None),
-                        format!("Failed to load candles: {}", e),
-                        None,
-                    ))
-                    .ok();
-            }
-        });
+        thread::spawn(
+            move || match client.get_candles_sync(interval_str(interval), limit) {
+                Ok(candles) => {
+                    shared_candles_state
+                        .write()
+                        .unwrap()
+                        .replace_history(interval, candles);
+                }
+                Err(e) => {
+                    logs_sender
+                        .send(Log::new(
+                            LogLevel::Warning("CANDLES".to_string(), None),
+                            format!("Failed to load candles: {}", e),
+                            None,
+                        ))
+                        .ok();
+                }
+            },
+        );
     }
 
-    fn place_order(&self, new_order: NewOrder) -> () {
+    fn place_order(&self, new_order: NewOrder) {
         let client = self.client.clone();
         let sender_clone = self.orders_sender.clone();
         let logs_sender_clone = self.logs_sender.clone();
@@ -210,7 +214,7 @@ impl Exchange for BinanceUSDFuturesExchange {
         });
     }
 
-    fn cancel_order(&self, order: Order) -> () {
+    fn cancel_order(&self, order: Order) {
         let client = self.client.clone();
         let orders_sender_clone = self.orders_sender.clone();
         let logs_sender_clone = self.logs_sender.clone();

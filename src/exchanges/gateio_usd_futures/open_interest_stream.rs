@@ -1,13 +1,13 @@
 use super::client::GateioClient;
 use crate::models::{Log, LogLevel, SharedOpenInterestState, Timestamp};
-use std::sync::mpsc::Sender;
 use rust_decimal::Decimal;
+use std::sync::mpsc::Sender;
 use tokio::time::{Duration, sleep};
 
 pub async fn start_open_interest_stream(
     client: &GateioClient,
-    _contract: &String,
-    _settle: &String,
+    _contract: &str,
+    _settle: &str,
     shared_open_interest_state: SharedOpenInterestState,
     logs: &Sender<Log>,
 ) -> Result<(), Box<dyn std::error::Error>> {

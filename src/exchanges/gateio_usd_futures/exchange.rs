@@ -2,11 +2,11 @@ use super::client::GateioClient;
 use super::market_stream::start_market_stream;
 use super::open_interest_stream::start_open_interest_stream;
 use crate::exchanges::base::exchange::Exchange;
-use crate::utils::retry::run_forever;
 use crate::models::{
     CandlesState, Interval, Log, LogLevel, NewOrder, OpenInterestState, Order, OrderBookState,
     OrderFlowState, SharedCandlesState, SharedState, Symbol,
 };
+use crate::utils::retry::run_forever;
 use std::sync::{Arc, RwLock, mpsc::Sender};
 use std::thread;
 use tokio::runtime;
@@ -109,7 +109,7 @@ impl Exchange for GateioUSDFuturesExchange {
         ))
     }
 
-    fn stop(&mut self) -> () {
+    fn stop(&mut self) {
         if let Some(stop_tx) = self.stop_tx.take() {
             let _ = stop_tx.send(());
         }
@@ -120,7 +120,7 @@ impl Exchange for GateioUSDFuturesExchange {
         self.handle = None;
     }
 
-    fn set_interval(&self, interval: Interval) -> () {
+    fn set_interval(&self, interval: Interval) {
         let Some(shared_candles_state) = self.shared_candles_state.clone() else {
             return;
         };
@@ -129,26 +129,28 @@ impl Exchange for GateioUSDFuturesExchange {
         let client = self.client.clone();
         let logs_sender = self.logs_sender.clone();
         let limit = self.candles_limit;
-        thread::spawn(move || match client.get_candles_sync(interval_str(interval), limit) {
-            Ok(candles) => {
-                shared_candles_state
-                    .write()
-                    .unwrap()
-                    .replace_history(interval, candles);
-            }
-            Err(e) => {
-                logs_sender
-                    .send(Log::new(
-                        LogLevel::Warning("CANDLES".to_string(), None),
-                        format!("Failed to load candles: {}", e),
-                        None,
-                    ))
-                    .ok();
-            }
-        });
+        thread::spawn(
+            move || match client.get_candles_sync(interval_str(interval), limit) {
+                Ok(candles) => {
+                    shared_candles_state
+                        .write()
+                        .unwrap()
+                        .replace_history(interval, candles);
+                }
+                Err(e) => {
+                    logs_sender
+                        .send(Log::new(
+                            LogLevel::Warning("CANDLES".to_string(), None),
+                            format!("Failed to load candles: {}", e),
+                            None,
+                        ))
+                        .ok();
+                }
+            },
+        );
     }
 
-    fn place_order(&self, _new_order: NewOrder) -> () {
+    fn place_order(&self, _new_order: NewOrder) {
         let _ = self.logs_sender.send(Log::new(
             LogLevel::Warning("NA".to_string(), None),
             format!("Trading is not supported on {}", self.name()).to_string(),
@@ -156,7 +158,7 @@ impl Exchange for GateioUSDFuturesExchange {
         ));
     }
 
-    fn cancel_order(&self, _order: Order) -> () {
+    fn cancel_order(&self, _order: Order) {
         let _ = self.logs_sender.send(Log::new(
             LogLevel::Warning("NA".to_string(), None),
             format!("Trading is not supported on {}", self.name()).to_string(),
@@ -181,11 +183,7 @@ impl GateioUSDFuturesExchange {
         Ok(())
     }
 
-    pub fn new(
-        contract: String,
-        candles_limit: usize,
-        logs_sender: Sender<Log>,
-    ) -> Self {
+    pub fn new(contract: String, candles_limit: usize, logs_sender: Sender<Log>) -> Self {
         let client = Arc::new(GateioClient::new(contract.clone()));
 
         Self {

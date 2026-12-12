@@ -38,9 +38,7 @@ pub(crate) fn price_to_px_raw(
         .and_then(|d| d.checked_mul(px_per_tick))
         .and_then(|d| d.to_i64());
     match offset {
-        Some(offset) => {
-            (center_px as i64 + offset).clamp(-PX_LIMIT as i64, PX_LIMIT as i64) as i32
-        }
+        Some(offset) => (center_px as i64 + offset).clamp(-PX_LIMIT as i64, PX_LIMIT as i64) as i32,
         None => saturated,
     }
 }
@@ -113,11 +111,10 @@ impl Renderer {
         if let Some(pos) = PX_PER_TICK_CHOICES
             .iter()
             .position(|&x| Decimal::from_str(x).unwrap() == self.px_per_tick)
+            && pos > 0
         {
-            if pos > 0 {
-                self.px_per_tick = Decimal::from_str(PX_PER_TICK_CHOICES[pos - 1]).unwrap();
-                self.book_entry_range = Decimal::ZERO;
-            }
+            self.px_per_tick = Decimal::from_str(PX_PER_TICK_CHOICES[pos - 1]).unwrap();
+            self.book_entry_range = Decimal::ZERO;
         }
     }
 
@@ -125,11 +122,10 @@ impl Renderer {
         if let Some(pos) = PX_PER_TICK_CHOICES
             .iter()
             .position(|&x| Decimal::from_str(x).unwrap() == self.px_per_tick)
+            && pos + 1 < PX_PER_TICK_CHOICES.len()
         {
-            if pos + 1 < PX_PER_TICK_CHOICES.len() {
-                self.px_per_tick = Decimal::from_str(PX_PER_TICK_CHOICES[pos + 1]).unwrap();
-                self.book_entry_range = Decimal::ZERO;
-            }
+            self.px_per_tick = Decimal::from_str(PX_PER_TICK_CHOICES[pos + 1]).unwrap();
+            self.book_entry_range = Decimal::ZERO;
         }
     }
 
@@ -149,6 +145,7 @@ impl Renderer {
                 * self.tick_size
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         shared_state: &SharedState,
@@ -466,8 +463,8 @@ impl Renderer {
 
         let left_text = format!(
             "<{} X {}> {} LOTS | {} ORDERS | PNL {} {}",
-            trader.size_quote.to_string(),
-            trader.get_size_multiplier().to_string(),
+            trader.size_quote,
+            trader.get_size_multiplier(),
             trader.get_lots(),
             trader.get_open_orders().len(),
             pnl,
@@ -1090,28 +1087,26 @@ impl Renderer {
             &DrawOptions::new(),
         );
 
-        if max_oi > Decimal::ZERO {
-            if !oi_diff.is_zero() {
-                let oi_height = ((max_oi / Decimal::from(100) / oi_diff)
-                    * Decimal::from(volume_height))
-                .to_i32()
-                .unwrap_or(0)
-                .min(volume_height);
-                let oi_top = (area.top + area.height) - oi_height;
-                let mut pb = PathBuilder::new();
-                pb.rect(
-                    (area.left + area.width) as f32,
-                    oi_top as f32,
-                    2.,
-                    oi_height as f32,
-                );
-                let path = pb.finish();
-                self.dt.fill(
-                    &path,
-                    &Source::Solid(self.color_schema.scale_bar.into()),
-                    &DrawOptions::new(),
-                );
-            }
+        if max_oi > Decimal::ZERO && !oi_diff.is_zero() {
+            let oi_height = ((max_oi / Decimal::from(100) / oi_diff)
+                * Decimal::from(volume_height))
+            .to_i32()
+            .unwrap_or(0)
+            .min(volume_height);
+            let oi_top = (area.top + area.height) - oi_height;
+            let mut pb = PathBuilder::new();
+            pb.rect(
+                (area.left + area.width) as f32,
+                oi_top as f32,
+                2.,
+                oi_height as f32,
+            );
+            let path = pb.finish();
+            self.dt.fill(
+                &path,
+                &Source::Solid(self.color_schema.scale_bar.into()),
+                &DrawOptions::new(),
+            );
         }
 
         self.dt.fill_rect(
@@ -1126,7 +1121,7 @@ impl Renderer {
         self.dt.draw_text(
             &self.font,
             (16 * 72 / 96) as f32,
-            &interval.slug().to_string(),
+            interval.slug(),
             Point::new(
                 (area.left + 8) as f32,
                 (area.top + area.height - self.layout.volume_height - 10) as f32,
@@ -1158,7 +1153,7 @@ impl Renderer {
     }
 
     pub fn to_pixes_buffer(&self) -> Vec<u32> {
-        self.dt.get_data().iter().map(|&pixel| pixel).collect()
+        self.dt.get_data().to_vec()
     }
 
     fn scale_step(&self) -> Decimal {

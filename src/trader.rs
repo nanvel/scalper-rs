@@ -50,34 +50,26 @@ impl Trader {
         if !self.online {
             return None;
         }
-        if let Some(size) = self.get_work_size() {
-            Some(NewOrder {
-                order_type: OrderType::Market,
-                order_side: OrderSide::Buy,
-                quantity: size,
-                price: None,
-                reduce_only: false,
-            })
-        } else {
-            None
-        }
+        self.get_work_size().map(|size| NewOrder {
+            order_type: OrderType::Market,
+            order_side: OrderSide::Buy,
+            quantity: size,
+            price: None,
+            reduce_only: false,
+        })
     }
 
     pub fn market_sell(&self) -> Option<NewOrder> {
         if !self.online {
             return None;
         }
-        if let Some(size) = self.get_work_size() {
-            Some(NewOrder {
-                order_type: OrderType::Market,
-                order_side: OrderSide::Sell,
-                quantity: size,
-                price: None,
-                reduce_only: false,
-            })
-        } else {
-            None
-        }
+        self.get_work_size().map(|size| NewOrder {
+            order_type: OrderType::Market,
+            order_side: OrderSide::Sell,
+            quantity: size,
+            price: None,
+            reduce_only: false,
+        })
     }
 
     pub fn limit(&self, price: Decimal) -> Option<NewOrder> {
@@ -85,21 +77,17 @@ impl Trader {
             return None;
         }
         if let Some(bid) = self.bid {
-            if let Some(size) = self.get_work_size() {
-                Some(NewOrder {
-                    order_type: OrderType::Limit,
-                    order_side: if price < bid {
-                        OrderSide::Buy
-                    } else {
-                        OrderSide::Sell
-                    },
-                    quantity: size,
-                    price: Some(price),
-                    reduce_only: false,
-                })
-            } else {
-                None
-            }
+            self.get_work_size().map(|size| NewOrder {
+                order_type: OrderType::Limit,
+                order_side: if price < bid {
+                    OrderSide::Buy
+                } else {
+                    OrderSide::Sell
+                },
+                quantity: size,
+                price: Some(price),
+                reduce_only: false,
+            })
         } else {
             None
         }
@@ -110,21 +98,17 @@ impl Trader {
             return None;
         }
         if let Some(bid) = self.bid {
-            if let Some(size) = self.get_work_size() {
-                Some(NewOrder {
-                    order_type: OrderType::Stop,
-                    order_side: if price < bid {
-                        OrderSide::Sell
-                    } else {
-                        OrderSide::Buy
-                    },
-                    quantity: size,
-                    price: Some(price),
-                    reduce_only: false,
-                })
-            } else {
-                None
-            }
+            self.get_work_size().map(|size| NewOrder {
+                order_type: OrderType::Stop,
+                order_side: if price < bid {
+                    OrderSide::Sell
+                } else {
+                    OrderSide::Buy
+                },
+                quantity: size,
+                price: Some(price),
+                reduce_only: false,
+            })
         } else {
             None
         }
@@ -288,7 +272,13 @@ mod tests {
     fn trader_with(fills: &[(OrderSide, &str)]) -> Trader {
         let mut t = Trader::new(symbol(), Orders::new(), [1, 2, 3, 4], dec("100"), None);
         for (i, (side, qty)) in fills.iter().enumerate() {
-            let mut o = order(&format!("f{}", i), side.clone(), OrderStatus::Filled, qty, false);
+            let mut o = order(
+                &format!("f{}", i),
+                side.clone(),
+                OrderStatus::Filled,
+                qty,
+                false,
+            );
             o.quantity = dec(qty);
             t.consume_order(o);
         }

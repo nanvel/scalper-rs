@@ -122,14 +122,14 @@ impl LogManager {
                     self.status = Status::Critical(message);
                 }
             }
-            if self.with_sound {
-                if let Some(sound) = alert.sound {
-                    let sound_clone = sound.clone();
-                    std::thread::spawn(move || {
-                        // A missing sound is not worth a log line.
-                        let _ = sound_clone.play();
-                    });
-                }
+            if self.with_sound
+                && let Some(sound) = alert.sound
+            {
+                let sound_clone = sound.clone();
+                std::thread::spawn(move || {
+                    // A missing sound is not worth a log line.
+                    let _ = sound_clone.play();
+                });
             }
         }
     }

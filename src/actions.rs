@@ -40,7 +40,9 @@ pub fn exit_position(trader: &Trader, exchange: &dyn Exchange) {
 mod tests {
     use super::*;
     use crate::models::orders::tests::{dec, order};
-    use crate::models::{Interval, NewOrder, OrderSide, OrderStatus, OrderType, Orders, SharedState, Symbol};
+    use crate::models::{
+        Interval, NewOrder, OrderSide, OrderStatus, OrderType, Orders, SharedState, Symbol,
+    };
     use rust_decimal::Decimal;
     use std::sync::Mutex;
     use std::sync::mpsc;
@@ -55,16 +57,21 @@ mod tests {
         fn name(&self) -> &str {
             "recording"
         }
-        fn start(&mut self, _: Interval) -> Result<(Symbol, SharedState), Box<dyn std::error::Error>> {
+        fn start(
+            &mut self,
+            _: Interval,
+        ) -> Result<(Symbol, SharedState), Box<dyn std::error::Error>> {
             Err("not supported".into())
         }
         fn stop(&mut self) {}
         fn set_interval(&self, _: Interval) {}
         fn place_order(&self, o: NewOrder) {
-            self.placed
-                .lock()
-                .unwrap()
-                .push((o.order_type, o.order_side, o.quantity, o.reduce_only));
+            self.placed.lock().unwrap().push((
+                o.order_type,
+                o.order_side,
+                o.quantity,
+                o.reduce_only,
+            ));
         }
         fn cancel_order(&self, o: Order) {
             self.canceled.lock().unwrap().push(o.id);
@@ -94,7 +101,13 @@ mod tests {
     fn exit_position_cancels_open_orders_and_flattens_long() {
         let mut t = trader();
         t.consume_order(filled("F1", OrderSide::Buy, "2"));
-        t.consume_order(order("L1", OrderSide::Buy, OrderStatus::Pending, "0", false));
+        t.consume_order(order(
+            "L1",
+            OrderSide::Buy,
+            OrderStatus::Pending,
+            "0",
+            false,
+        ));
         let ex = RecordingExchange::default();
         exit_position(&t, &ex);
         assert_eq!(*ex.canceled.lock().unwrap(), vec!["L1".to_string()]);
@@ -121,7 +134,8 @@ mod tests {
         let mut t = trader();
         let (tx, rx) = mpsc::channel();
         tx.send(filled("1", OrderSide::Buy, "1")).unwrap();
-        tx.send(order("2", OrderSide::Buy, OrderStatus::Pending, "0", false)).unwrap();
+        tx.send(order("2", OrderSide::Buy, OrderStatus::Pending, "0", false))
+            .unwrap();
         tx.send(filled("3", OrderSide::Sell, "1")).unwrap();
         let d = drain_orders(&rx, &mut t);
         assert!(d.any);

@@ -24,10 +24,7 @@ impl OpenInterestState {
     }
 
     pub fn get(&self, time: &Timestamp) -> Option<Decimal> {
-        match self.data.get(&(time.seconds() / 60 * 60)) {
-            Some(oi) => Some(*oi),
-            None => None,
-        }
+        self.data.get(&(time.seconds() / 60 * 60)).copied()
     }
 }
 

@@ -30,7 +30,7 @@ impl Timestamp {
         self.0
     }
 
-    pub fn to_utc_string(&self) -> String {
+    pub fn to_utc_string(self) -> String {
         let dt = Utc.timestamp_millis_opt(self.0 as i64).unwrap();
         dt.format("%Y-%m-%dT%H:%M:%S").to_string()
     }

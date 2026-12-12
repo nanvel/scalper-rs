@@ -20,10 +20,7 @@ pub struct BinanceClient {
 // https://developers.binance.com/docs/binance-spot-api-docs/rest-api/general-endpoints#exchange-information
 // https://docs.binance.us/#exchange-information
 impl BinanceClient {
-    pub fn new(
-        venue: SpotVenue,
-        symbol: String,
-    ) -> Self {
+    pub fn new(venue: SpotVenue, symbol: String) -> Self {
         Self {
             client: http_client(),
             venue,
@@ -149,7 +146,7 @@ fn symbol_from_info(slug: &str, info: SymbolInfo) -> Symbol {
     };
     for filter in info.filters {
         match filter {
-            Filter::PriceFilter { tick_size } => {
+            Filter::Price { tick_size } => {
                 symbol.tick_size = tick_size.parse().unwrap_or_default();
             }
             Filter::MinNotional { min_notional } => {
@@ -186,7 +183,7 @@ pub struct SymbolInfo {
 #[serde(tag = "filterType")]
 pub enum Filter {
     #[serde(rename = "PRICE_FILTER")]
-    PriceFilter {
+    Price {
         #[serde(rename = "tickSize")]
         tick_size: String,
     },

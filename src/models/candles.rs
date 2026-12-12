@@ -50,13 +50,13 @@ impl CandlesState {
     }
 
     pub fn push(&mut self, candle: Candle) {
-        if let Some(last_candle) = self.last() {
-            if last_candle.open_time == candle.open_time {
-                // Update existing candle
-                let index = (self.head + self.capacity - 1) % self.capacity;
-                self.data[index] = Some(candle);
-                return;
-            }
+        if let Some(last_candle) = self.last()
+            && last_candle.open_time == candle.open_time
+        {
+            // Update existing candle
+            let index = (self.head + self.capacity - 1) % self.capacity;
+            self.data[index] = Some(candle);
+            return;
         }
 
         // Add new candle
@@ -156,6 +156,8 @@ impl CandlesState {
         }
     }
 }
+
+pub type SharedCandlesState = Arc<RwLock<CandlesState>>;
 
 #[cfg(test)]
 mod tests {
@@ -284,5 +286,3 @@ mod tests {
         assert!(buffer.online);
     }
 }
-
-pub type SharedCandlesState = Arc<RwLock<CandlesState>>;

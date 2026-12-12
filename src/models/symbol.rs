@@ -60,7 +60,10 @@ mod tests {
     #[test]
     fn rounds_down_to_decimal_step() {
         let s = sym("0.1", "0.001", "5");
-        assert_eq!(s.tune_quantity(dec("0.0023456"), dec("50000")), dec("0.002"));
+        assert_eq!(
+            s.tune_quantity(dec("0.0023456"), dec("50000")),
+            dec("0.002")
+        );
     }
 
     #[test]

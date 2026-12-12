@@ -1,6 +1,6 @@
+use super::client::GateioClient;
 use crate::exchanges::base::depth_sequencer::{DepthSequencer, SeqAction, SequenceMode};
 use crate::exchanges::base::streams::mark_offline;
-use super::client::GateioClient;
 use crate::models::{
     Candle, CandlesState, Interval, SharedCandlesState, SharedOrderBookState, SharedOrderFlowState,
     Timestamp,
@@ -14,8 +14,8 @@ use tokio_tungstenite::{connect_async, tungstenite::protocol::Message};
 
 pub async fn start_market_stream(
     client: &GateioClient,
-    contract: &String,
-    _settle: &String,
+    contract: &str,
+    _settle: &str,
     dom_limit: usize,
     shared_candles_state: SharedCandlesState,
     shared_dom_state: SharedOrderBookState,
@@ -72,7 +72,7 @@ pub async fn start_market_stream(
             .bids
             .iter()
             .filter_map(|a| {
-                let price = Decimal::from_str(&a.p).unwrap();
+                let price = Decimal::from_str(&a.p).ok()?;
                 let qty = Decimal::from(a.s);
                 Some((price, qty))
             })
@@ -81,7 +81,7 @@ pub async fn start_market_stream(
             .asks
             .iter()
             .filter_map(|b| {
-                let price = Decimal::from_str(&b.p).unwrap();
+                let price = Decimal::from_str(&b.p).ok()?;
                 let qty = Decimal::from(b.s);
                 Some((price, qty))
             })
@@ -95,82 +95,78 @@ pub async fn start_market_stream(
     while let Some(msg) = read.next().await {
         match msg {
             Ok(Message::Text(text)) => {
-                if let Ok(wrapper) = serde_json::from_str::<EventWrapper>(&text) {
-                    if wrapper.event == "update" {
-                        match wrapper.channel.as_str() {
-                            "futures.order_book_update" => {
-                                if let Ok(event) =
-                                    serde_json::from_value::<OrderBookEvent>(wrapper.result)
-                                {
-                                    match sequencer.check(
-                                        event.first_update_id,
-                                        event.last_update_id,
-                                        None,
-                                    ) {
-                                        SeqAction::Skip => {}
-                                        SeqAction::Apply => {
-                                            apply_order_book_update(&shared_dom_state, &event);
-                                        }
-                                        SeqAction::Gap => {
-                                            mark_offline(
-                                                &shared_candles_state,
-                                                &shared_dom_state,
-                                                &shared_order_flow_state,
-                                            );
-                                            return Err("order book gap".into());
-                                        }
+                if let Ok(wrapper) = serde_json::from_str::<EventWrapper>(&text)
+                    && wrapper.event == "update"
+                {
+                    match wrapper.channel.as_str() {
+                        "futures.order_book_update" => {
+                            if let Ok(event) =
+                                serde_json::from_value::<OrderBookEvent>(wrapper.result)
+                            {
+                                match sequencer.check(
+                                    event.first_update_id,
+                                    event.last_update_id,
+                                    None,
+                                ) {
+                                    SeqAction::Skip => {}
+                                    SeqAction::Apply => {
+                                        apply_order_book_update(&shared_dom_state, &event);
+                                    }
+                                    SeqAction::Gap => {
+                                        mark_offline(
+                                            &shared_candles_state,
+                                            &shared_dom_state,
+                                            &shared_order_flow_state,
+                                        );
+                                        return Err("order book gap".into());
                                     }
                                 }
                             }
-                            "futures.trades" => {
-                                if let Ok(events) =
-                                    serde_json::from_value::<Vec<TradeEvent>>(wrapper.result)
-                                {
-                                    for event in events {
-                                        if let Ok(price) = Decimal::from_str(&event.price) {
-                                            let qty = Decimal::from(event.size.abs());
-                                            let mut buffer =
-                                                shared_order_flow_state.write().unwrap();
-                                            if event.size > 0 {
-                                                buffer.buy(price, qty);
-                                            } else {
-                                                buffer.sell(price, qty);
-                                            }
-                                            buffer.updated =
-                                                Timestamp::from_milliseconds(event.create_time);
-                                            buffer.online = true;
-                                        }
-                                    }
-                                }
-                            }
-                            "futures.candlesticks" => {
-                                if let Ok(events) =
-                                    serde_json::from_value::<Vec<CandleEvent>>(wrapper.result)
-                                {
-                                    if let Some(event) = events.first() {
-                                        let candle = Candle {
-                                            open_time: Timestamp::from_seconds(event.t),
-                                            open: Decimal::from_str(&event.o).unwrap_or_default(),
-                                            high: Decimal::from_str(&event.h).unwrap_or_default(),
-                                            low: Decimal::from_str(&event.l).unwrap_or_default(),
-                                            close: Decimal::from_str(&event.c).unwrap_or_default(),
-                                            volume: Decimal::from(event.v),
-                                        };
-                                        candles_state_1m.push(candle);
-
-                                        let mut buffer = shared_candles_state.write().unwrap();
-                                        if let Some(candle) =
-                                            candles_state_1m.to_candle(&buffer.interval)
-                                        {
-                                            buffer.push(candle);
-                                            buffer.updated = Timestamp::now();
-                                            buffer.online = true;
-                                        }
-                                    }
-                                }
-                            }
-                            _ => {}
                         }
+                        "futures.trades" => {
+                            if let Ok(events) =
+                                serde_json::from_value::<Vec<TradeEvent>>(wrapper.result)
+                            {
+                                for event in events {
+                                    if let Ok(price) = Decimal::from_str(&event.price) {
+                                        let qty = Decimal::from(event.size.abs());
+                                        let mut buffer = shared_order_flow_state.write().unwrap();
+                                        if event.size > 0 {
+                                            buffer.buy(price, qty);
+                                        } else {
+                                            buffer.sell(price, qty);
+                                        }
+                                        buffer.updated =
+                                            Timestamp::from_milliseconds(event.create_time);
+                                        buffer.online = true;
+                                    }
+                                }
+                            }
+                        }
+                        "futures.candlesticks" => {
+                            if let Ok(events) =
+                                serde_json::from_value::<Vec<CandleEvent>>(wrapper.result)
+                                && let Some(event) = events.first()
+                            {
+                                let candle = Candle {
+                                    open_time: Timestamp::from_seconds(event.t),
+                                    open: Decimal::from_str(&event.o).unwrap_or_default(),
+                                    high: Decimal::from_str(&event.h).unwrap_or_default(),
+                                    low: Decimal::from_str(&event.l).unwrap_or_default(),
+                                    close: Decimal::from_str(&event.c).unwrap_or_default(),
+                                    volume: Decimal::from(event.v),
+                                };
+                                candles_state_1m.push(candle);
+
+                                let mut buffer = shared_candles_state.write().unwrap();
+                                if let Some(candle) = candles_state_1m.to_candle(&buffer.interval) {
+                                    buffer.push(candle);
+                                    buffer.updated = Timestamp::now();
+                                    buffer.online = true;
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }

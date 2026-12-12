@@ -24,13 +24,12 @@ pub fn prevent_sleep() {
     #[cfg(target_os = "macos")]
     {
         let mut guard = CAFFEINATE_CHILD.lock().unwrap();
-        if guard.is_none() {
-            if let Ok(child) = Command::new("caffeinate")
+        if guard.is_none()
+            && let Ok(child) = Command::new("caffeinate")
                 .arg("-d") // prevent display sleep
                 .spawn()
-            {
-                *guard = Some(child);
-            }
+        {
+            *guard = Some(child);
         }
     }
 

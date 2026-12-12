@@ -1,6 +1,6 @@
+use super::client::BinanceClient;
 use crate::exchanges::base::depth_sequencer::{DepthSequencer, SeqAction, SequenceMode};
 use crate::exchanges::base::streams::mark_offline;
-use super::client::BinanceClient;
 use crate::models::{
     Candle, CandlesState, Interval, SharedCandlesState, SharedOrderBookState, SharedOrderFlowState,
     Timestamp,
@@ -13,7 +13,7 @@ use tokio_tungstenite::{connect_async, tungstenite::protocol::Message};
 
 pub async fn start_market_stream(
     client: &BinanceClient,
-    symbol: &String,
+    symbol: &str,
     dom_limit: usize,
     shared_candles_state: SharedCandlesState,
     shared_dom_state: SharedOrderBookState,
@@ -69,11 +69,7 @@ pub async fn start_market_stream(
             Ok(Message::Text(text)) => {
                 if let Some(data) = extract_inner(&text) {
                     if let Ok(event) = serde_json::from_value::<DepthUpdateEvent>(data.clone()) {
-                        match sequencer.check(
-                            event.first_update_id,
-                            event.update_id,
-                            None,
-                        ) {
+                        match sequencer.check(event.first_update_id, event.update_id, None) {
                             SeqAction::Skip => continue,
                             SeqAction::Apply => {}
                             SeqAction::Gap => {
@@ -229,8 +225,7 @@ mod tests {
     #[test]
     fn depth_event_parses_sequence_fields() {
         let e: DepthUpdateEvent =
-            serde_json::from_str(r#"{"e":"depthUpdate","E":1,"U":1,"u":2,"b":[],"a":[]}"#)
-                .unwrap();
+            serde_json::from_str(r#"{"e":"depthUpdate","E":1,"U":1,"u":2,"b":[],"a":[]}"#).unwrap();
         assert_eq!(e.first_update_id, 1);
         assert_eq!(e.update_id, 2);
     }

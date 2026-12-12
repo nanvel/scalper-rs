@@ -4,21 +4,15 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum Theme {
     Light,
+    #[default]
     Dark,
     Auto,
 }
 
-impl Default for Theme {
-    fn default() -> Self {
-        Theme::Dark
-    }
-}
-
 pub struct ColorSchema {
-    pub theme: Theme,
-
     pub background: Color,
     pub status_bar_background: Color,
 
@@ -32,10 +26,6 @@ pub struct ColorSchema {
     pub alert: Color,
 
     pub text_light: Color,
-    pub text_dark: Color,
-    pub text_negative_pnl: Color,
-    pub text_positive_pnl: Color,
-    pub text_error: Color,
 
     pub border: Color,
     pub crosshair: Color,
@@ -50,8 +40,6 @@ pub struct ColorSchema {
 impl ColorSchema {
     pub fn dark() -> Self {
         Self {
-            theme: Theme::Dark,
-
             // Base colors
             background: Color::new(17, 24, 39, 255), // #111827
             status_bar_background: Color::new(22, 30, 46, 255), // #161E2E
@@ -73,10 +61,6 @@ impl ColorSchema {
 
             // Text colors
             text_light: Color::new(229, 231, 235, 255), // #E5E7EB
-            text_dark: Color::new(31, 41, 55, 255),     // #1F2937
-            text_negative_pnl: Color::new(248, 113, 113, 255), // #F87171
-            text_positive_pnl: Color::new(52, 211, 153, 255), // #34D399
-            text_error: Color::new(248, 113, 113, 255), // #F87171
 
             // UI elements
             border: Color::new(55, 65, 81, 255),       // #374151
@@ -93,8 +77,6 @@ impl ColorSchema {
 
     pub fn light() -> Self {
         Self {
-            theme: Theme::Light,
-
             // Base colors
             background: Color::new(255, 255, 255, 255), // #FFFFFF
             status_bar_background: Color::new(245, 245, 245, 255), // #F5F5F5
@@ -116,10 +98,6 @@ impl ColorSchema {
 
             // Text colors
             text_light: Color::new(31, 41, 55, 255), // #1F2937
-            text_dark: Color::new(249, 250, 251, 255), // #F9FAFB
-            text_negative_pnl: Color::new(220, 38, 38, 255), // #DC2626
-            text_positive_pnl: Color::new(5, 150, 105, 255), // #059669
-            text_error: Color::new(220, 38, 38, 255), // #DC2626
 
             // UI elements
             border: Color::new(220, 220, 220, 255), // #DCDCDC
@@ -140,7 +118,7 @@ impl ColorSchema {
             Theme::Dark => Self::dark(),
             Theme::Auto => {
                 let hour = Local::now().hour();
-                if hour >= 20 || hour < 6 {
+                if !(6..20).contains(&hour) {
                     Self::dark()
                 } else {
                     Self::light()
