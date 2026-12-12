@@ -1,3 +1,4 @@
+use crate::exchanges::base::depth_sequencer::{DepthSequencer, SeqAction, SequenceMode};
 use crate::exchanges::base::streams::mark_offline;
 use super::client::GateioClient;
 use crate::models::{
@@ -67,7 +68,6 @@ pub async fn start_market_stream(
     let depth_snapshot = client.get_depth(dom_limit).await?;
 
     {
-        // Gate.io futures: swap bids/asks from REST response
         let bids: Vec<(Decimal, Decimal)> = depth_snapshot
             .bids
             .iter()
@@ -90,6 +90,7 @@ pub async fn start_market_stream(
         let mut buffer = shared_dom_state.write().unwrap();
         buffer.init_snapshot(bids, asks);
     }
+    let mut sequencer = DepthSequencer::new(SequenceMode::Contiguous, depth_snapshot.id);
 
     while let Some(msg) = read.next().await {
         match msg {
@@ -101,8 +102,23 @@ pub async fn start_market_stream(
                                 if let Ok(event) =
                                     serde_json::from_value::<OrderBookEvent>(wrapper.result)
                                 {
-                                    if event.first_update_id >= depth_snapshot.id {
-                                        apply_order_book_update(&shared_dom_state, &event);
+                                    match sequencer.check(
+                                        event.first_update_id,
+                                        event.last_update_id,
+                                        None,
+                                    ) {
+                                        SeqAction::Skip => {}
+                                        SeqAction::Apply => {
+                                            apply_order_book_update(&shared_dom_state, &event);
+                                        }
+                                        SeqAction::Gap => {
+                                            mark_offline(
+                                                &shared_candles_state,
+                                                &shared_dom_state,
+                                                &shared_order_flow_state,
+                                            );
+                                            return Err("order book gap".into());
+                                        }
                                     }
                                 }
                             }
@@ -188,7 +204,6 @@ fn get_timestamp() -> u64 {
 
 fn apply_order_book_update(shared_dom_state: &SharedOrderBookState, event: &OrderBookEvent) {
     let mut buffer = shared_dom_state.write().unwrap();
-    // Gate.io futures: swap 'b' and 'a' - they're reversed from expected
     for b in event.b.iter() {
         if let Ok(price) = Decimal::from_str(&b.p) {
             let qty = Decimal::from(b.s);
@@ -232,6 +247,8 @@ struct OrderBookEvent {
     t: u64,
     #[serde(rename = "U")]
     first_update_id: u64,
+    #[serde(rename = "u")]
+    last_update_id: u64,
     #[serde(rename = "b")]
     b: Vec<BookLevel>,
     #[serde(rename = "a")]
@@ -250,4 +267,17 @@ struct TradeEvent {
     create_time: u64,
     price: String,
     size: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn order_book_event_parses_sequence_fields() {
+        let e: OrderBookEvent =
+            serde_json::from_str(r#"{"t":1,"U":5,"u":9,"b":[],"a":[]}"#).unwrap();
+        assert_eq!(e.first_update_id, 5);
+        assert_eq!(e.last_update_id, 9);
+    }
 }
