@@ -64,6 +64,7 @@ impl Trader {
                 order_side: OrderSide::Buy,
                 quantity: size,
                 price: None,
+                reduce_only: false,
             })
         } else {
             None
@@ -77,6 +78,7 @@ impl Trader {
                 order_side: OrderSide::Sell,
                 quantity: size,
                 price: None,
+                reduce_only: false,
             })
         } else {
             None
@@ -95,6 +97,7 @@ impl Trader {
                     },
                     quantity: size,
                     price: Some(price),
+                    reduce_only: false,
                 })
             } else {
                 None
@@ -116,6 +119,7 @@ impl Trader {
                     },
                     quantity: size,
                     price: Some(price),
+                    reduce_only: false,
                 })
             } else {
                 None
@@ -134,6 +138,7 @@ impl Trader {
                     order_side: OrderSide::Sell,
                     quantity: balance,
                     price: None,
+                    reduce_only: true,
                 })
             } else {
                 Some(NewOrder {
@@ -141,6 +146,7 @@ impl Trader {
                     order_side: OrderSide::Buy,
                     quantity: -balance,
                     price: None,
+                    reduce_only: true,
                 })
             }
         } else {
@@ -157,6 +163,7 @@ impl Trader {
                     order_side: OrderSide::Sell,
                     quantity: balance * Decimal::from(2),
                     price: None,
+                    reduce_only: false,
                 })
             } else {
                 Some(NewOrder {
@@ -164,6 +171,7 @@ impl Trader {
                     order_side: OrderSide::Buy,
                     quantity: -balance * Decimal::from(2),
                     price: None,
+                    reduce_only: false,
                 })
             }
         } else {
@@ -236,5 +244,49 @@ impl Trader {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::orders::tests::{dec, order};
+    use crate::models::{OrderStatus, OrderType};
+
+    pub(crate) fn symbol() -> Symbol {
+        Symbol {
+            slug: "BTCUSDT".to_string(),
+            tick_size: dec("0.1"),
+            step_size: dec("0.001"),
+            min_notional: dec("5"),
+        }
+    }
+
+    fn trader_with(fills: &[(OrderSide, &str)]) -> Trader {
+        let mut t = Trader::new(symbol(), Orders::new(), [1, 2, 3, 4], dec("100"), None);
+        for (i, (side, qty)) in fills.iter().enumerate() {
+            let mut o = order(&format!("f{}", i), side.clone(), OrderStatus::Filled, qty, false);
+            o.quantity = dec(qty);
+            t.consume_order(o);
+        }
+        t
+    }
+
+    #[test]
+    fn flat_long_is_reduce_only_sell() {
+        let t = trader_with(&[(OrderSide::Buy, "2")]);
+        let o = t.flat().unwrap();
+        assert_eq!(o.order_type, OrderType::Market);
+        assert!(matches!(o.order_side, OrderSide::Sell));
+        assert_eq!(o.quantity, dec("2"));
+        assert!(o.reduce_only);
+    }
+
+    #[test]
+    fn reverse_is_not_reduce_only() {
+        let t = trader_with(&[(OrderSide::Buy, "2")]);
+        let o = t.reverse().unwrap();
+        assert_eq!(o.quantity, dec("4"));
+        assert!(!o.reduce_only);
     }
 }

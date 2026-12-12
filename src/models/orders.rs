@@ -29,6 +29,8 @@ pub struct NewOrder {
     pub order_side: OrderSide,
     pub quantity: Decimal,
     pub price: Option<Decimal>,
+    /// Only reduce the current position, never open or increase one.
+    pub reduce_only: bool,
 }
 
 #[derive(Debug, Clone)]

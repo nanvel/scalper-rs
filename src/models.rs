@@ -9,7 +9,7 @@ mod logs;
 mod open_interest;
 mod order_book;
 mod order_flow;
-mod orders;
+pub(crate) mod orders;
 mod shared_state;
 mod sound;
 mod symbol;

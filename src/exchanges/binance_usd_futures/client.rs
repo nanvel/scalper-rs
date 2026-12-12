@@ -53,6 +53,10 @@ fn order_params(symbol: &str, order: &NewOrder) -> Result<Vec<(&'static str, Str
         params.push(("timeInForce", "GTC".to_string()));
     }
 
+    if order.reduce_only {
+        params.push(("reduceOnly", "true".to_string()));
+    }
+
     Ok(params)
 }
 
@@ -712,6 +716,7 @@ mod tests {
             order_side: OrderSide::Buy,
             quantity: Decimal::from_str("0.01").unwrap(),
             price: price.map(|p| Decimal::from_str(p).unwrap()),
+            reduce_only: false,
         }
     }
 
@@ -744,5 +749,15 @@ mod tests {
             order_params("BTCUSDT", &new_order(OrderType::Limit, None)),
             Err(BinanceError::InvalidParameter(_))
         ));
+    }
+
+    #[test]
+    fn reduce_only_order_sends_reduce_only_param() {
+        let mut o = new_order(OrderType::Market, None);
+        o.reduce_only = true;
+        let params = order_params("BTCUSDT", &o).unwrap();
+        assert_eq!(get(&params, "reduceOnly"), Some("true"));
+        let params = order_params("BTCUSDT", &new_order(OrderType::Market, None)).unwrap();
+        assert_eq!(get(&params, "reduceOnly"), None);
     }
 }
