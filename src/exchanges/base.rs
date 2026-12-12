@@ -1,5 +1,6 @@
 mod client;
 pub mod errors;
 pub mod exchange;
+pub mod pending;
 
 pub use client::USER_AGENT;

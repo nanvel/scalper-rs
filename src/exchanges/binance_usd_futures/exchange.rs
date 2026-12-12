@@ -3,6 +3,7 @@ use super::market_stream::start_market_stream;
 use super::open_interest_stream::start_open_interest_stream;
 use super::orders_stream::start_orders_stream;
 use crate::exchanges::base::exchange::Exchange;
+use crate::exchanges::base::pending::PendingTasks;
 use crate::models::{
     CandlesState, Interval, Log, LogLevel, NewOrder, OpenInterestState, Order, OrderBookState,
     OrderFlowState, OrderType, SharedCandlesState, SharedState, Symbol,
@@ -24,6 +25,7 @@ pub struct BinanceUSDFuturesExchange {
     client: Arc<BinanceClient>,
     stop_tx: Option<oneshot::Sender<()>>,
     handle: Option<thread::JoinHandle<()>>,
+    pending: PendingTasks,
 }
 
 impl Exchange for BinanceUSDFuturesExchange {
@@ -142,6 +144,15 @@ impl Exchange for BinanceUSDFuturesExchange {
     }
 
     fn stop(&mut self) -> () {
+        if !self.pending.wait(Duration::from_secs(10)) {
+            self.logs_sender
+                .send(Log::new(
+                    LogLevel::Warning("SHUTDOWN".to_string(), None),
+                    "Some order requests did not finish".to_string(),
+                    None,
+                ))
+                .ok();
+        }
         if let Some(stop_tx) = self.stop_tx.take() {
             let _ = stop_tx.send(());
         }
@@ -178,13 +189,15 @@ impl Exchange for BinanceUSDFuturesExchange {
         let client = self.client.clone();
         let sender_clone = self.orders_sender.clone();
         let logs_sender_clone = self.logs_sender.clone();
-        thread::spawn(move || {
+        self.pending.spawn(move || {
             let order = match new_order.order_type {
                 OrderType::Stop => client.place_stop_order_sync(new_order),
                 _ => client.place_order_sync(new_order),
             };
             match order {
-                Ok(order) => sender_clone.send(order).unwrap(),
+                Ok(order) => {
+                    sender_clone.send(order).ok();
+                }
                 Err(e) => {
                     logs_sender_clone
                         .send(Log::new(
@@ -192,7 +205,7 @@ impl Exchange for BinanceUSDFuturesExchange {
                             format!("Failed to create order: {:?}", e),
                             None,
                         ))
-                        .unwrap();
+                        .ok();
                 }
             };
         });
@@ -202,14 +215,14 @@ impl Exchange for BinanceUSDFuturesExchange {
         let client = self.client.clone();
         let orders_sender_clone = self.orders_sender.clone();
         let logs_sender_clone = self.logs_sender.clone();
-        thread::spawn(move || {
+        self.pending.spawn(move || {
             let result = match order.order_type {
                 OrderType::Stop => client.cancel_stop_order_sync(&order),
                 _ => client.cancel_order_sync(&order),
             };
             match result {
                 Ok(order) => {
-                    orders_sender_clone.send(order).unwrap();
+                    orders_sender_clone.send(order).ok();
                 }
                 Err(e) => {
                     logs_sender_clone
@@ -218,9 +231,9 @@ impl Exchange for BinanceUSDFuturesExchange {
                             format!("Failed to cancel order {}: {:?}", order.id, e),
                             None,
                         ))
-                        .unwrap();
+                        .ok();
                     if let Ok(order) = client.get_order_sync(&order.id) {
-                        orders_sender_clone.send(order).unwrap();
+                        orders_sender_clone.send(order).ok();
                     }
                 }
             }
@@ -253,6 +266,7 @@ impl BinanceUSDFuturesExchange {
             client,
             stop_tx: None,
             handle: None,
+            pending: PendingTasks::default(),
         }
     }
 }
