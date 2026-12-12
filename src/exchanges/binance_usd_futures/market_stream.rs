@@ -19,14 +19,11 @@ pub async fn start_market_stream(
     shared_dom_state: SharedOrderBookState,
     shared_order_flow_state: SharedOrderFlowState,
 ) -> anyhow::Result<()> {
-    let ws_url = format!(
-        "wss://fstream.binance.com/stream?streams={}@kline_1m/{}@depth@100ms/{}@aggTrade",
-        symbol.to_lowercase(),
-        symbol.to_lowercase(),
-        symbol.to_lowercase(),
-    );
-    let (ws_stream, _) = connect_async(ws_url).await?;
-    let (_write, mut read) = ws_stream.split();
+    let (market_url, public_url) = stream_urls(symbol);
+    let (market_ws, _) = connect_async(market_url).await?;
+    let (public_ws, _) = connect_async(public_url).await?;
+    let (_market_write, mut market_read) = market_ws.split();
+    let (_public_write, mut public_read) = public_ws.split();
 
     let mut candles_state_1m = CandlesState::new(60, Interval::M1);
     for c in client
@@ -62,7 +59,11 @@ pub async fn start_market_stream(
     }
     let mut sequencer = DepthSequencer::new(SequenceMode::Futures, depth_snapshot.last_update_id);
 
-    while let Some(msg) = read.next().await {
+    // Either socket ending ends the stream, so both reconnect together.
+    while let Some(msg) = tokio::select! {
+        m = market_read.next() => m,
+        m = public_read.next() => m,
+    } {
         match msg {
             Ok(Message::Text(text)) => {
                 if let Some(data) = extract_inner(&text) {
@@ -157,6 +158,17 @@ pub async fn start_market_stream(
     Ok(())
 }
 
+/// Binance serves USD-M futures streams on split endpoints: kline and aggTrade
+/// only on `/market`, depth only on `/public`. The legacy `/stream` path now
+/// delivers depth alone, so candles and order flow froze there.
+fn stream_urls(symbol: &str) -> (String, String) {
+    let s = symbol.to_lowercase();
+    (
+        format!("wss://fstream.binance.com/market/stream?streams={s}@kline_1m/{s}@aggTrade"),
+        format!("wss://fstream.binance.com/public/stream?streams={s}@depth@100ms"),
+    )
+}
+
 fn extract_inner(text: &str) -> Option<serde_json::Value> {
     match serde_json::from_str::<serde_json::Value>(text) {
         Ok(v) => {
@@ -225,6 +237,19 @@ struct AggTradeEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_urls_use_split_endpoints() {
+        let (market, public) = stream_urls("BTCUSDT");
+        assert_eq!(
+            market,
+            "wss://fstream.binance.com/market/stream?streams=btcusdt@kline_1m/btcusdt@aggTrade"
+        );
+        assert_eq!(
+            public,
+            "wss://fstream.binance.com/public/stream?streams=btcusdt@depth@100ms"
+        );
+    }
 
     #[test]
     fn depth_event_parses_sequence_fields() {
