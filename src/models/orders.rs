@@ -1,5 +1,6 @@
 use crate::models::Timestamp;
 use rust_decimal::Decimal;
+use std::collections::VecDeque;
 use std::fmt::Display;
 
 #[derive(Debug, Clone)]
@@ -94,32 +95,69 @@ impl Display for Order {
     }
 }
 
+const MAX_ORPHANS: usize = 256;
+
 pub struct Orders {
     orders: Vec<Order>,
+    /// Updates for orders we don't know yet (e.g. a WebSocket fill that arrived
+    /// before the REST response). Never counted in balance or PnL.
+    orphans: VecDeque<Order>,
+}
+
+/// True when `new` carries newer information than `old`.
+fn supersedes(new: &Order, old: &Order) -> bool {
+    old.order_status == OrderStatus::Pending
+        && (new.order_status != OrderStatus::Pending
+            || new.executed_quantity >= old.executed_quantity)
 }
 
 impl Orders {
     pub fn new() -> Self {
-        Self { orders: Vec::new() }
+        Self {
+            orders: Vec::new(),
+            orphans: VecDeque::new(),
+        }
     }
 
+    /// Returns `true` only when the stored order became `Filled`.
     pub fn consume(&mut self, order: Order) -> bool {
-        let is_filled = order.order_status == OrderStatus::Filled;
         if let Some(pos) = self.orders.iter().position(|o| o.id == order.id) {
-            if self.orders[pos].order_status == OrderStatus::Pending {
+            let stored = &self.orders[pos];
+            if stored.order_status == OrderStatus::Pending && supersedes(&order, stored) {
+                let is_filled = order.order_status == OrderStatus::Filled;
                 self.orders[pos] = order;
-
                 return is_filled;
             }
-        } else {
-            if !order.is_update {
-                // do not insert updates and the order could be created outside the app
-                self.orders.push(order);
-
-                return is_filled;
-            }
+            return false;
         }
 
+        let orphan_pos = self.orphans.iter().position(|o| o.id == order.id);
+
+        if !order.is_update {
+            let to_insert = match orphan_pos.and_then(|p| self.orphans.remove(p)) {
+                Some(orphan) if supersedes(&orphan, &order) => orphan,
+                _ => order,
+            };
+            let is_filled = to_insert.order_status == OrderStatus::Filled;
+            self.orders.push(to_insert);
+            return is_filled;
+        }
+
+        // An update for an order we don't know (yet). It may also belong to an order
+        // created outside the app, so keep it aside and never count it.
+        match orphan_pos {
+            Some(p) => {
+                if supersedes(&order, &self.orphans[p]) {
+                    self.orphans[p] = order;
+                }
+            }
+            None => {
+                if self.orphans.len() >= MAX_ORPHANS {
+                    self.orphans.pop_front();
+                }
+                self.orphans.push_back(order);
+            }
+        }
         false
     }
 
@@ -256,5 +294,39 @@ pub(crate) mod tests {
         o.consume(order("1", OrderSide::Buy, OrderStatus::Canceled, "0.4", true));
         assert_eq!(o.base_balance(), dec("0.4"));
         assert_eq!(o.last_closed().unwrap().id, "1");
+    }
+
+    #[test]
+    fn ws_fill_before_rest_ack_is_not_lost() {
+        let mut o = Orders::new();
+        assert!(!o.consume(order("7", OrderSide::Buy, OrderStatus::Filled, "1", true)));
+        assert!(o.consume(order("7", OrderSide::Buy, OrderStatus::Pending, "0", false)));
+        assert_eq!(o.base_balance(), dec("1"));
+        assert!(o.open().is_empty());
+    }
+
+    #[test]
+    fn stale_pending_update_does_not_regress_partial_fill() {
+        let mut o = Orders::new();
+        o.consume(order("1", OrderSide::Buy, OrderStatus::Pending, "0.5", false));
+        o.consume(order("1", OrderSide::Buy, OrderStatus::Pending, "0.2", true));
+        assert_eq!(o.base_balance(), dec("0.5"));
+    }
+
+    #[test]
+    fn updates_for_unknown_orders_are_not_counted() {
+        let mut o = Orders::new();
+        o.consume(order("1", OrderSide::Buy, OrderStatus::Filled, "1", true));
+        assert_eq!(o.base_balance(), Decimal::ZERO);
+        assert!(o.open().is_empty());
+    }
+
+    #[test]
+    fn orphans_are_bounded() {
+        let mut o = Orders::new();
+        for i in 0..300 {
+            o.consume(order(&i.to_string(), OrderSide::Buy, OrderStatus::Filled, "1", true));
+        }
+        assert_eq!(o.orphans.len(), 256);
     }
 }
