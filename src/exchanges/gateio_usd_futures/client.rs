@@ -1,25 +1,18 @@
 use crate::exchanges::base::http_client;
 use crate::models::{Candle, Symbol, Timestamp};
-use hmac::{Hmac, Mac};
 use reqwest::{Client, Response};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use sha2::Sha512;
 use std::str::FromStr;
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::runtime::Runtime;
 
 const BASE_URL: &str = "https://api.gateio.ws/api/v4";
-
-type HmacSha512 = Hmac<Sha512>;
 
 pub struct GateioClient {
     client: Client,
     settle: String,
     contract: String,
-    access_key: Option<String>,
-    secret_key: Option<String>,
     runtime: Runtime,
 }
 
@@ -28,7 +21,6 @@ pub enum GateioError {
     ReqwestError(reqwest::Error),
     ParseError(String),
     ApiError { label: String, message: String },
-    AuthError(String),
 }
 
 impl From<reqwest::Error> for GateioError {
@@ -45,7 +37,6 @@ impl std::fmt::Display for GateioError {
             GateioError::ApiError { label, message } => {
                 write!(f, "API error {}: {}", label, message)
             }
-            GateioError::AuthError(e) => write!(f, "Auth error: {}", e),
         }
     }
 }
@@ -55,46 +46,13 @@ impl std::error::Error for GateioError {}
 type Result<T> = std::result::Result<T, GateioError>;
 
 impl GateioClient {
-    pub fn new(contract: String, access_key: Option<String>, secret_key: Option<String>) -> Self {
+    pub fn new(contract: String) -> Self {
         Self {
             client: http_client(),
             settle: "usdt".to_string(),
             contract,
-            access_key,
-            secret_key,
             runtime: Runtime::new().expect("Failed to create GateioClient Tokio runtime"),
         }
-    }
-
-    pub fn has_auth(&self) -> bool {
-        self.access_key.is_some() && self.secret_key.is_some()
-    }
-
-    fn get_timestamp() -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs()
-    }
-
-    fn sign_request(
-        method: &str,
-        path: &str,
-        query: &str,
-        body_hash: &str,
-        timestamp: u64,
-        secret: &str,
-    ) -> String {
-        let payload = format!(
-            "{}\n{}\n{}\n{}\n{}",
-            method, path, query, body_hash, timestamp
-        );
-
-        let mut mac =
-            HmacSha512::new_from_slice(secret.as_bytes()).expect("HMAC can take key of any size");
-        mac.update(payload.as_bytes());
-        let result = mac.finalize();
-        hex::encode(result.into_bytes())
     }
 
     async fn handle_response<T: DeserializeOwned>(&self, response: Response) -> Result<T> {
@@ -142,126 +100,6 @@ impl GateioClient {
             .header("Gate-Size-Decimal", "1")
             .send()
             .await?;
-        self.handle_response(response).await
-    }
-
-    async fn get_signed<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Option<Vec<(&str, String)>>,
-    ) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| GateioError::AuthError("API key not set".to_string()))?;
-        let secret_key = self
-            .secret_key
-            .as_ref()
-            .ok_or_else(|| GateioError::AuthError("Secret key not set".to_string()))?;
-
-        let query = if let Some(params) = params {
-            params
-                .iter()
-                .map(|(k, v)| format!("{}={}", k, v))
-                .collect::<Vec<_>>()
-                .join("&")
-        } else {
-            String::new()
-        };
-
-        let timestamp = Self::get_timestamp();
-        let signature = Self::sign_request("GET", endpoint, &query, "", timestamp, secret_key);
-
-        let mut url = format!("{}{}", BASE_URL, endpoint);
-        if !query.is_empty() {
-            url.push_str(&format!("?{}", query));
-        }
-
-        let response = self
-            .client
-            .get(&url)
-            .header("KEY", access_key)
-            .header("Timestamp", timestamp.to_string())
-            .header("SIGN", signature)
-            .header("X-Gate-Size-Decimal", "1")
-            .send()
-            .await?;
-
-        self.handle_response(response).await
-    }
-
-    async fn post_signed<T: DeserializeOwned>(&self, endpoint: &str, body: String) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| GateioError::AuthError("API key not set".to_string()))?;
-        let secret_key = self
-            .secret_key
-            .as_ref()
-            .ok_or_else(|| GateioError::AuthError("Secret key not set".to_string()))?;
-
-        let timestamp = Self::get_timestamp();
-        let body_hash = {
-            use sha2::{Digest, Sha512};
-            let mut hasher = Sha512::new();
-            hasher.update(body.as_bytes());
-            hex::encode(hasher.finalize())
-        };
-
-        let signature = Self::sign_request("POST", endpoint, "", &body_hash, timestamp, secret_key);
-
-        let url = format!("{}{}", BASE_URL, endpoint);
-
-        let response = self
-            .client
-            .post(&url)
-            .header("KEY", access_key)
-            .header("Timestamp", timestamp.to_string())
-            .header("SIGN", signature)
-            .header("Content-Type", "application/json")
-            .header("X-Gate-Size-Decimal", "1")
-            .body(body)
-            .send()
-            .await?;
-
-        self.handle_response(response).await
-    }
-
-    async fn delete_signed<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Vec<(&str, String)>,
-    ) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| GateioError::AuthError("API key not set".to_string()))?;
-        let secret_key = self
-            .secret_key
-            .as_ref()
-            .ok_or_else(|| GateioError::AuthError("Secret key not set".to_string()))?;
-
-        let query = params
-            .iter()
-            .map(|(k, v)| format!("{}={}", k, v))
-            .collect::<Vec<_>>()
-            .join("&");
-
-        let timestamp = Self::get_timestamp();
-        let signature = Self::sign_request("DELETE", endpoint, &query, "", timestamp, secret_key);
-
-        let url = format!("{}{}?{}", BASE_URL, endpoint, query);
-
-        let response = self
-            .client
-            .delete(&url)
-            .header("KEY", access_key)
-            .header("Timestamp", timestamp.to_string())
-            .header("SIGN", signature)
-            .header("X-Gate-Size-Decimal", "1")
-            .send()
-            .await?;
-
         self.handle_response(response).await
     }
 

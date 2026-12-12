@@ -1,5 +1,4 @@
 use crate::exchanges::base::http_client;
-use crate::exchanges::binance_base::auth::{build_signed_query, get_timestamp};
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
 use crate::models::{Candle, Symbol, Timestamp};
 use reqwest::{Client, Response};
@@ -15,8 +14,6 @@ pub struct BinanceClient {
     client: Client,
     venue: SpotVenue,
     symbol: String,
-    access_key: Option<String>,
-    secret_key: Option<String>,
     runtime: Runtime,
 }
 
@@ -26,25 +23,17 @@ impl BinanceClient {
     pub fn new(
         venue: SpotVenue,
         symbol: String,
-        access_key: Option<String>,
-        secret_key: Option<String>,
     ) -> Self {
         Self {
             client: http_client(),
             venue,
             symbol,
-            access_key,
-            secret_key,
             runtime: Runtime::new().expect("Failed to create BinanceClient Tokio runtime"),
         }
     }
 
     pub fn venue(&self) -> SpotVenue {
         self.venue
-    }
-
-    pub fn has_auth(&self) -> bool {
-        self.access_key.is_some() && self.secret_key.is_some()
     }
 
     async fn handle_response<T: DeserializeOwned>(&self, response: Response) -> Result<T> {
@@ -87,178 +76,6 @@ impl BinanceClient {
         }
 
         let response = self.client.get(&url).send().await?;
-        self.handle_response(response).await
-    }
-
-    async fn get_signed<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Option<Vec<(&str, String)>>,
-    ) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
-        let secret_key = self
-            .secret_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("Secret key not set".to_string()))?;
-
-        let timestamp = get_timestamp().to_string();
-        let mut all_params = params.unwrap_or_default();
-        all_params.push(("timestamp", timestamp));
-
-        let params_ref: Vec<(&str, &str)> =
-            all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", self.venue.rest_url(), endpoint, query);
-
-        let response = self
-            .client
-            .get(&url)
-            .header("X-MBX-APIKEY", access_key)
-            .send()
-            .await?;
-
-        self.handle_response(response).await
-    }
-
-    async fn post_signed<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Vec<(&str, String)>,
-    ) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
-        let secret_key = self
-            .secret_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("Secret key not set".to_string()))?;
-
-        let timestamp = get_timestamp().to_string();
-        let mut all_params = params;
-        all_params.push(("timestamp", timestamp));
-
-        let params_ref: Vec<(&str, &str)> =
-            all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", self.venue.rest_url(), endpoint, query);
-
-        let response = self
-            .client
-            .post(&url)
-            .header("X-MBX-APIKEY", access_key)
-            .send()
-            .await?;
-
-        self.handle_response(response).await
-    }
-
-    async fn put_signed<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Vec<(&str, String)>,
-    ) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
-        let secret_key = self
-            .secret_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("Secret key not set".to_string()))?;
-
-        let timestamp = get_timestamp().to_string();
-        let mut all_params = params;
-        all_params.push(("timestamp", timestamp));
-
-        let params_ref: Vec<(&str, &str)> =
-            all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", self.venue.rest_url(), endpoint, query);
-
-        let response = self
-            .client
-            .put(&url)
-            .header("X-MBX-APIKEY", access_key)
-            .send()
-            .await?;
-
-        self.handle_response(response).await
-    }
-
-    async fn delete_signed<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Vec<(&str, String)>,
-    ) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
-        let secret_key = self
-            .secret_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("Secret key not set".to_string()))?;
-
-        let timestamp = get_timestamp().to_string();
-        let mut all_params = params;
-        all_params.push(("timestamp", timestamp));
-
-        let params_ref: Vec<(&str, &str)> =
-            all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", self.venue.rest_url(), endpoint, query);
-
-        let response = self
-            .client
-            .delete(&url)
-            .header("X-MBX-APIKEY", access_key)
-            .send()
-            .await?;
-
-        self.handle_response(response).await
-    }
-
-    async fn post_with_api_key<T: DeserializeOwned>(&self, endpoint: &str) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
-
-        let url = format!("{}{}", self.venue.rest_url(), endpoint);
-
-        let response = self
-            .client
-            .post(&url)
-            .header("X-MBX-APIKEY", access_key)
-            .send()
-            .await?;
-
-        self.handle_response(response).await
-    }
-
-    async fn put_with_api_key<T: DeserializeOwned>(&self, endpoint: &str) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
-
-        let url = format!("{}{}", self.venue.rest_url(), endpoint);
-
-        let response = self
-            .client
-            .put(&url)
-            .header("X-MBX-APIKEY", access_key)
-            .send()
-            .await?;
-
         self.handle_response(response).await
     }
 

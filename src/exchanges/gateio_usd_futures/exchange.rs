@@ -18,11 +18,8 @@ pub struct GateioUSDFuturesExchange {
     settle: String,
     candles_limit: usize,
     logs_sender: Sender<Log>,
-    orders_sender: Sender<Order>,
     shared_candles_state: Option<SharedCandlesState>,
     client: Arc<GateioClient>,
-    access_key: Option<String>,
-    secret_key: Option<String>,
     stop_tx: Option<oneshot::Sender<()>>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -55,11 +52,8 @@ impl Exchange for GateioUSDFuturesExchange {
         let open_interest_clone = shared_open_interest_state.clone();
 
         let logs_sender_clone = self.logs_sender.clone();
-        let orders_sender_clone = self.orders_sender.clone();
 
         let client_clone = self.client.clone();
-        let access_key_clone = self.access_key.clone();
-        let secret_key_clone = self.secret_key.clone();
 
         self.load_history_sync(interval)?;
 
@@ -190,16 +184,9 @@ impl GateioUSDFuturesExchange {
     pub fn new(
         contract: String,
         candles_limit: usize,
-        orders_sender: Sender<Order>,
         logs_sender: Sender<Log>,
-        access_key: Option<String>,
-        secret_key: Option<String>,
     ) -> Self {
-        let client = Arc::new(GateioClient::new(
-            contract.clone(),
-            access_key.clone(),
-            secret_key.clone(),
-        ));
+        let client = Arc::new(GateioClient::new(contract.clone()));
 
         Self {
             name: "Gate.io USD Futures",
@@ -207,11 +194,8 @@ impl GateioUSDFuturesExchange {
             settle: "usdt".to_string(),
             candles_limit,
             logs_sender,
-            orders_sender,
             shared_candles_state: None,
             client,
-            access_key,
-            secret_key,
             stop_tx: None,
             handle: None,
         }

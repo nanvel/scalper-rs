@@ -5,7 +5,6 @@ use futures_util::stream::StreamExt;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::Value;
-use std::str::FromStr;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 use tokio::time::sleep;
@@ -168,6 +167,7 @@ pub struct ExecutionReport {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::str::FromStr;
 
     const FEES: Fees = Fees {
         maker: Decimal::from_parts(2, 0, 0, false, 4),

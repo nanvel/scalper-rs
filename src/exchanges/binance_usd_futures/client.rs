@@ -4,7 +4,7 @@ use crate::exchanges::binance_base::errors::{BinanceError, Result};
 use crate::models::{
     Candle, NewOrder, Order, OrderSide, OrderStatus, OrderType, Symbol, Timestamp,
 };
-use reqwest::{Client, Response};
+use reqwest::{Client, Method, Response};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -156,43 +156,27 @@ impl BinanceClient {
         self.handle_response(response).await
     }
 
-    async fn get_signed<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Option<Vec<(&str, String)>>,
-    ) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
+    /// Builds a signed URL: params, then `recvWindow` and `timestamp`, then the signature.
+    fn signed_url(&self, endpoint: &str, params: Vec<(&str, String)>) -> Result<String> {
         let secret_key = self
             .secret_key
             .as_ref()
             .ok_or_else(|| BinanceError::AuthError("Secret key not set".to_string()))?;
 
-        let timestamp = get_timestamp().to_string();
-        let mut all_params = params.unwrap_or_default();
+        let mut all_params = params;
         all_params.push(("recvWindow", RECV_WINDOW.to_string()));
-        all_params.push(("timestamp", timestamp));
+        all_params.push(("timestamp", get_timestamp().to_string()));
 
         let params_ref: Vec<(&str, &str)> =
             all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
 
         let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", BASE_URL, endpoint, query);
-
-        let response = self
-            .client
-            .get(&url)
-            .header("X-MBX-APIKEY", access_key)
-            .send()
-            .await?;
-
-        self.handle_response(response).await
+        Ok(format!("{}{}?{}", BASE_URL, endpoint, query))
     }
 
-    async fn post_signed<T: DeserializeOwned>(
+    async fn send_signed<T: DeserializeOwned>(
         &self,
+        method: reqwest::Method,
         endpoint: &str,
         params: Vec<(&str, String)>,
     ) -> Result<T> {
@@ -200,95 +184,11 @@ impl BinanceClient {
             .access_key
             .as_ref()
             .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
-        let secret_key = self
-            .secret_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("Secret key not set".to_string()))?;
-
-        let timestamp = get_timestamp().to_string();
-        let mut all_params = params;
-        all_params.push(("recvWindow", RECV_WINDOW.to_string()));
-        all_params.push(("timestamp", timestamp));
-
-        let params_ref: Vec<(&str, &str)> =
-            all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", BASE_URL, endpoint, query);
+        let url = self.signed_url(endpoint, params)?;
 
         let response = self
             .client
-            .post(&url)
-            .header("X-MBX-APIKEY", access_key)
-            .send()
-            .await?;
-
-        self.handle_response(response).await
-    }
-
-    async fn put_signed<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Vec<(&str, String)>,
-    ) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
-        let secret_key = self
-            .secret_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("Secret key not set".to_string()))?;
-
-        let timestamp = get_timestamp().to_string();
-        let mut all_params = params;
-        all_params.push(("recvWindow", RECV_WINDOW.to_string()));
-        all_params.push(("timestamp", timestamp));
-
-        let params_ref: Vec<(&str, &str)> =
-            all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", BASE_URL, endpoint, query);
-
-        let response = self
-            .client
-            .put(&url)
-            .header("X-MBX-APIKEY", access_key)
-            .send()
-            .await?;
-
-        self.handle_response(response).await
-    }
-
-    async fn delete_signed<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Vec<(&str, String)>,
-    ) -> Result<T> {
-        let access_key = self
-            .access_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
-        let secret_key = self
-            .secret_key
-            .as_ref()
-            .ok_or_else(|| BinanceError::AuthError("Secret key not set".to_string()))?;
-
-        let timestamp = get_timestamp().to_string();
-        let mut all_params = params;
-        all_params.push(("recvWindow", RECV_WINDOW.to_string()));
-        all_params.push(("timestamp", timestamp));
-
-        let params_ref: Vec<(&str, &str)> =
-            all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", BASE_URL, endpoint, query);
-
-        let response = self
-            .client
-            .delete(&url)
+            .request(method, &url)
             .header("X-MBX-APIKEY", access_key)
             .send()
             .await?;
@@ -419,7 +319,7 @@ impl BinanceClient {
             ("symbol", self.symbol.clone()),
             ("orderId", order_id.to_string()),
         ];
-        let resp: BinanceOrder = self.get_signed("/fapi/v1/order", Some(params)).await?;
+        let resp: BinanceOrder = self.send_signed(Method::GET, "/fapi/v1/order", params).await?;
 
         let order_type = match resp.order_type.as_str() {
             "MARKET" => OrderType::Market,
@@ -462,7 +362,7 @@ impl BinanceClient {
 
     pub async fn place_order(&self, order: NewOrder) -> Result<Order> {
         let params = order_params(&self.symbol, &order)?;
-        let resp: BinanceOrder = self.post_signed("/fapi/v1/order", params).await?;
+        let resp: BinanceOrder = self.send_signed(Method::POST, "/fapi/v1/order", params).await?;
 
         let order_status = parse_order_status(&resp.status);
 
@@ -493,7 +393,7 @@ impl BinanceClient {
             ("symbol", self.symbol.clone()),
             ("orderId", order.id.to_string()),
         ];
-        let resp: BinanceOrder = self.delete_signed("/fapi/v1/order", params).await?;
+        let resp: BinanceOrder = self.send_signed(Method::DELETE, "/fapi/v1/order", params).await?;
 
         let order_type = match resp.order_type.as_str() {
             "MARKET" => OrderType::Market,
@@ -550,7 +450,7 @@ impl BinanceClient {
             ("triggerPrice", trigger_price.to_string()),
         ];
 
-        let resp: BinanceStopOrder = self.post_signed("/fapi/v1/algoOrder", params).await?;
+        let resp: BinanceStopOrder = self.send_signed(Method::POST, "/fapi/v1/algoOrder", params).await?;
 
         Ok(Order {
             id: format!("algo-{}", resp.algo_id),
@@ -581,7 +481,7 @@ impl BinanceClient {
             ("symbol", self.symbol.clone()),
             ("algoId", algo_id.to_string()),
         ];
-        let _: BinanceCancelStopOrder = self.delete_signed("/fapi/v1/algoOrder", params).await?;
+        let _: BinanceCancelStopOrder = self.send_signed(Method::DELETE, "/fapi/v1/algoOrder", params).await?;
 
         Ok(Order {
             id: order.id.to_string(),
@@ -603,12 +503,12 @@ impl BinanceClient {
     }
 
     pub async fn create_listen_key(&self) -> Result<String> {
-        let listen_key_resp: ListenKey = self.post_signed("/fapi/v1/listenKey", vec![]).await?;
+        let listen_key_resp: ListenKey = self.send_signed(Method::POST, "/fapi/v1/listenKey", vec![]).await?;
         Ok(listen_key_resp.listen_key)
     }
 
     pub async fn refresh_listen_key(&self) -> Result<()> {
-        self.put_signed::<ListenKey>("/fapi/v1/listenKey", vec![])
+        self.send_signed::<ListenKey>(Method::PUT, "/fapi/v1/listenKey", vec![])
             .await?;
         Ok(())
     }
@@ -789,5 +689,31 @@ mod tests {
         assert_eq!(get(&params, "reduceOnly"), Some("true"));
         let params = order_params("BTCUSDT", &new_order(OrderType::Market, None)).unwrap();
         assert_eq!(get(&params, "reduceOnly"), None);
+    }
+
+    #[test]
+    fn signed_url_appends_recv_window_timestamp_and_signature() {
+        let client = BinanceClient::new(
+            "BTCUSDT".to_string(),
+            Some("key".to_string()),
+            Some("secret".to_string()),
+            Fees {
+                maker: Decimal::ZERO,
+                taker: Decimal::ZERO,
+            },
+        );
+        let url = client
+            .signed_url("/fapi/v1/order", vec![("symbol", "BTCUSDT".to_string())])
+            .unwrap();
+        assert!(
+            url.starts_with(
+                "https://fapi.binance.com/fapi/v1/order?symbol=BTCUSDT&recvWindow=5000&timestamp="
+            ),
+            "{}",
+            url
+        );
+        let (_, signature) = url.rsplit_once("&signature=").unwrap();
+        assert_eq!(signature.len(), 64);
+        assert!(signature.chars().all(|c| c.is_ascii_hexdigit()));
     }
 }

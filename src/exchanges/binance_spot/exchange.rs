@@ -19,7 +19,6 @@ pub struct BinanceSpotExchange {
     symbol: String,
     candles_limit: usize,
     logs_sender: Sender<Log>,
-    orders_sender: Sender<Order>,
     shared_candles_state: Option<SharedCandlesState>,
     client: Arc<BinanceClient>,
     stop_tx: Option<oneshot::Sender<()>>,
@@ -181,24 +180,15 @@ impl BinanceSpotExchange {
         venue: SpotVenue,
         symbol: String,
         candles_limit: usize,
-        orders_sender: Sender<Order>,
         logs_sender: Sender<Log>,
-        access_key: Option<String>,
-        secret_key: Option<String>,
     ) -> Self {
-        let client = Arc::new(BinanceClient::new(
-            venue,
-            symbol.clone(),
-            access_key.clone(),
-            secret_key.clone(),
-        ));
+        let client = Arc::new(BinanceClient::new(venue, symbol.clone()));
 
         Self {
             name: venue.name(),
             symbol,
             candles_limit,
             logs_sender,
-            orders_sender,
             shared_candles_state: None,
             client,
             stop_tx: None,
