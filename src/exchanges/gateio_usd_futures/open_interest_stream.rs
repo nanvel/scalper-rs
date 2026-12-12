@@ -1,5 +1,6 @@
 use super::client::GateioClient;
-use crate::models::{SharedOpenInterestState, Timestamp};
+use crate::models::{Log, LogLevel, SharedOpenInterestState, Timestamp};
+use std::sync::mpsc::Sender;
 use rust_decimal::Decimal;
 use tokio::time::{Duration, sleep};
 
@@ -8,6 +9,7 @@ pub async fn start_open_interest_stream(
     _contract: &String,
     _settle: &String,
     shared_open_interest_state: SharedOpenInterestState,
+    logs: &Sender<Log>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let get_oi = async |limit| match client.get_contract_stats(limit).await {
         Ok(contract_stats_list) => {
@@ -28,7 +30,12 @@ pub async fn start_open_interest_stream(
             }
         }
         Err(e) => {
-            eprintln!("Failed to fetch open interest: {:?}", e);
+            logs.send(Log::new(
+                LogLevel::Warning("OI".to_string(), Some(5)),
+                format!("Failed to fetch open interest: {}", e),
+                None,
+            ))
+            .ok();
             let mut buffer = shared_open_interest_state.write().unwrap();
             buffer.online = false;
         }

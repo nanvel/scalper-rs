@@ -88,6 +88,7 @@ impl Exchange for GateioUSDFuturesExchange {
                         &contract_clone,
                         &settle_clone,
                         open_interest_clone.clone(),
+                        &logs_sender_clone,
                     )) => {}
 
                     _ = shutdown_rx => {

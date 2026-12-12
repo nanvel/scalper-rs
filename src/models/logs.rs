@@ -126,9 +126,8 @@ impl LogManager {
                 if let Some(sound) = alert.sound {
                     let sound_clone = sound.clone();
                     std::thread::spawn(move || {
-                        if let Err(e) = sound_clone.play() {
-                            println!("Sound error: {:?}", e);
-                        }
+                        // A missing sound is not worth a log line.
+                        let _ = sound_clone.play();
                     });
                 }
             }

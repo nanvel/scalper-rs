@@ -12,6 +12,8 @@ use std::str::FromStr;
 use tokio::runtime::Runtime;
 
 const BASE_URL: &str = "https://fapi.binance.com";
+/// Milliseconds a signed request stays valid after its timestamp.
+const RECV_WINDOW: &str = "5000";
 
 pub fn parse_order_status(s: &str) -> OrderStatus {
     match s {
@@ -142,6 +144,7 @@ impl BinanceClient {
 
         let timestamp = get_timestamp().to_string();
         let mut all_params = params.unwrap_or_default();
+        all_params.push(("recvWindow", RECV_WINDOW.to_string()));
         all_params.push(("timestamp", timestamp));
 
         let params_ref: Vec<(&str, &str)> =
@@ -176,6 +179,7 @@ impl BinanceClient {
 
         let timestamp = get_timestamp().to_string();
         let mut all_params = params;
+        all_params.push(("recvWindow", RECV_WINDOW.to_string()));
         all_params.push(("timestamp", timestamp));
 
         let params_ref: Vec<(&str, &str)> =
@@ -210,6 +214,7 @@ impl BinanceClient {
 
         let timestamp = get_timestamp().to_string();
         let mut all_params = params;
+        all_params.push(("recvWindow", RECV_WINDOW.to_string()));
         all_params.push(("timestamp", timestamp));
 
         let params_ref: Vec<(&str, &str)> =
@@ -244,6 +249,7 @@ impl BinanceClient {
 
         let timestamp = get_timestamp().to_string();
         let mut all_params = params;
+        all_params.push(("recvWindow", RECV_WINDOW.to_string()));
         all_params.push(("timestamp", timestamp));
 
         let params_ref: Vec<(&str, &str)> =

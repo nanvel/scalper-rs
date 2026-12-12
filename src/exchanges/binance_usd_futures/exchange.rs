@@ -65,12 +65,15 @@ impl Exchange for BinanceUSDFuturesExchange {
             loop {
                 sleep(Duration::from_mins(30)).await;
                 if client.has_auth() {
-                    let _ = client.refresh_listen_key().await;
-                    let _ = logs_sender.send(Log::new(
-                        LogLevel::Info,
-                        "Refreshed listen key".to_string(),
-                        None,
-                    ));
+                    let log = match client.refresh_listen_key().await {
+                        Ok(()) => Log::new(LogLevel::Info, "Refreshed listen key".to_string(), None),
+                        Err(e) => Log::new(
+                            LogLevel::Warning("AUTH".to_string(), Some(5)),
+                            format!("Failed to refresh listen key: {}", e),
+                            None,
+                        ),
+                    };
+                    logs_sender.send(log).ok();
                 }
             }
         };
