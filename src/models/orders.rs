@@ -19,6 +19,7 @@ pub enum OrderType {
 pub enum OrderStatus {
     Pending,
     Filled,
+    Canceled,
 }
 
 #[derive(Debug)]
@@ -181,7 +182,7 @@ impl Orders {
         self.orders
             .iter()
             .filter(|o| {
-                o.order_status == OrderStatus::Filled && o.executed_quantity > Decimal::ZERO
+                o.order_status != OrderStatus::Pending && o.executed_quantity > Decimal::ZERO
             })
             .max_by_key(|o| o.timestamp)
     }
@@ -206,5 +207,54 @@ impl Orders {
         }
 
         Some((pnl - received + spent) / base_balance)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::str::FromStr;
+
+    pub(crate) fn dec(s: &str) -> Decimal {
+        Decimal::from_str(s).unwrap()
+    }
+
+    pub(crate) fn order(
+        id: &str,
+        side: OrderSide,
+        status: OrderStatus,
+        exec: &str,
+        is_update: bool,
+    ) -> Order {
+        Order {
+            id: id.to_string(),
+            order_type: OrderType::Limit,
+            order_side: side,
+            order_status: status,
+            quantity: dec("1"),
+            executed_quantity: dec(exec),
+            price: dec("100"),
+            average_price: dec("100"),
+            commission: Decimal::ZERO,
+            timestamp: Timestamp::from_seconds(0),
+            is_update,
+        }
+    }
+
+    #[test]
+    fn consume_canceled_order_is_not_reported_as_filled() {
+        let mut o = Orders::new();
+        assert!(!o.consume(order("1", OrderSide::Buy, OrderStatus::Pending, "0", false)));
+        assert!(!o.consume(order("1", OrderSide::Buy, OrderStatus::Canceled, "0", true)));
+        assert!(o.open().is_empty());
+    }
+
+    #[test]
+    fn canceled_partial_fill_counts_in_balance() {
+        let mut o = Orders::new();
+        o.consume(order("1", OrderSide::Buy, OrderStatus::Pending, "0", false));
+        o.consume(order("1", OrderSide::Buy, OrderStatus::Canceled, "0.4", true));
+        assert_eq!(o.base_balance(), dec("0.4"));
+        assert_eq!(o.last_closed().unwrap().id, "1");
     }
 }

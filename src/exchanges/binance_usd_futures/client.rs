@@ -13,6 +13,14 @@ use tokio::runtime::Runtime;
 
 const BASE_URL: &str = "https://fapi.binance.com";
 
+pub fn parse_order_status(s: &str) -> OrderStatus {
+    match s {
+        "NEW" | "PARTIALLY_FILLED" => OrderStatus::Pending,
+        "FILLED" => OrderStatus::Filled,
+        _ => OrderStatus::Canceled,
+    }
+}
+
 pub struct BinanceClient {
     client: Client,
     symbol: String,
@@ -353,11 +361,7 @@ impl BinanceClient {
             _ => return Err(BinanceError::ParseError("Unknown order side".to_string())),
         };
 
-        let order_status = match resp.status.as_str() {
-            "NEW" => OrderStatus::Pending,
-            "PARTIALLY_FILLED" => OrderStatus::Pending,
-            _ => OrderStatus::Filled,
-        };
+        let order_status = parse_order_status(&resp.status);
 
         let price = match &order_type {
             OrderType::Stop => resp.stop_price,
@@ -409,11 +413,7 @@ impl BinanceClient {
 
         let resp: BinanceOrder = self.post_signed("/fapi/v1/order", params).await?;
 
-        let order_status = match resp.status.as_str() {
-            "NEW" => OrderStatus::Pending,
-            "PARTIALLY_FILLED" => OrderStatus::Pending,
-            _ => OrderStatus::Filled,
-        };
+        let order_status = parse_order_status(&resp.status);
 
         Ok(Order {
             id: resp.order_id.to_string(),
@@ -461,7 +461,7 @@ impl BinanceClient {
             id: resp.order_id.to_string(),
             order_type,
             order_side,
-            order_status: OrderStatus::Filled,
+            order_status: parse_order_status(&resp.status),
             quantity: resp.orig_qty,
             executed_quantity: resp.executed_qty,
             price: resp.price,
@@ -528,7 +528,7 @@ impl BinanceClient {
             id: order.id.to_string(),
             order_type: order.order_type.clone(),
             order_side: order.order_side.clone(),
-            order_status: OrderStatus::Filled,
+            order_status: OrderStatus::Canceled,
             quantity: Decimal::ZERO,
             executed_quantity: Decimal::ZERO,
             price: order.price.clone(),
@@ -669,4 +669,19 @@ struct OpenInterestCurrentEntry {
     open_interest: Decimal,
     #[serde(rename = "time")]
     timestamp: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_order_status_maps_all_statuses() {
+        assert_eq!(parse_order_status("NEW"), OrderStatus::Pending);
+        assert_eq!(parse_order_status("PARTIALLY_FILLED"), OrderStatus::Pending);
+        assert_eq!(parse_order_status("FILLED"), OrderStatus::Filled);
+        assert_eq!(parse_order_status("CANCELED"), OrderStatus::Canceled);
+        assert_eq!(parse_order_status("EXPIRED"), OrderStatus::Canceled);
+        assert_eq!(parse_order_status("REJECTED"), OrderStatus::Canceled);
+    }
 }

@@ -1,4 +1,4 @@
-use super::client::BinanceClient;
+use super::client::{BinanceClient, parse_order_status};
 use crate::models::{Log, LogLevel, Order, OrderSide, OrderStatus, OrderType, Timestamp};
 use futures_util::stream::StreamExt;
 use rust_decimal::Decimal;
@@ -106,15 +106,11 @@ fn process_filled_order(er: &ExecutionReport, orders_sender: &Sender<Order>) {
         _ => panic!("Invalid order type"),
     };
 
-    let order_status = match &er.current_order_status {
-        Some(s) if s.eq("NEW") => OrderStatus::Pending,
-        Some(s) if s.eq("PARTIALLY_FILLED") => OrderStatus::Pending,
-        _ => OrderStatus::Filled,
-    };
+    let order_status = parse_order_status(er.current_order_status.as_deref().unwrap_or(""));
 
     let price = match order_status {
         OrderStatus::Filled => er.avg_price.unwrap(),
-        OrderStatus::Pending => match order_type {
+        OrderStatus::Pending | OrderStatus::Canceled => match order_type {
             OrderType::Stop => er.stop_price.unwrap(),
             OrderType::Limit => er.price.unwrap(),
             OrderType::Market => Decimal::from(0),
