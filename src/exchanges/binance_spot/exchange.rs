@@ -54,7 +54,7 @@ impl Exchange for BinanceSpotExchange {
 
         let client_clone = self.client.clone();
 
-        self.set_interval(interval);
+        self.load_history_sync(interval)?;
 
         let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
 
@@ -116,25 +116,31 @@ impl Exchange for BinanceSpotExchange {
     }
 
     fn set_interval(&self, interval: Interval) -> () {
-        let interval_str = match interval {
-            Interval::M1 => "1m",
-            Interval::M5 => "5m",
-            Interval::M15 => "15m",
-            Interval::H1 => "1h",
+        let Some(shared_candles_state) = self.shared_candles_state.clone() else {
+            return;
         };
+        shared_candles_state.write().unwrap().clear(interval);
 
-        let candles = self
-            .client
-            .get_candles_sync(&interval_str, self.candles_limit)
-            .unwrap();
-
-        if let Some(shared_candles_state) = self.shared_candles_state.as_ref() {
-            let mut buffer = shared_candles_state.write().unwrap();
-            buffer.clear(interval);
-            for candle in candles {
-                buffer.push(candle);
+        let client = self.client.clone();
+        let logs_sender = self.logs_sender.clone();
+        let limit = self.candles_limit;
+        thread::spawn(move || match client.get_candles_sync(interval_str(interval), limit) {
+            Ok(candles) => {
+                shared_candles_state
+                    .write()
+                    .unwrap()
+                    .replace_history(interval, candles);
             }
-        }
+            Err(e) => {
+                logs_sender
+                    .send(Log::new(
+                        LogLevel::Warning("CANDLES".to_string(), None),
+                        format!("Failed to load candles: {}", e),
+                        None,
+                    ))
+                    .ok();
+            }
+        });
     }
 
     fn place_order(&self, _new_order: NewOrder) -> () {
@@ -155,6 +161,21 @@ impl Exchange for BinanceSpotExchange {
 }
 
 impl BinanceSpotExchange {
+    /// Loads candle history before the streams start; errors abort `start()`.
+    fn load_history_sync(&self, interval: Interval) -> Result<(), Box<dyn std::error::Error>> {
+        let candles = self
+            .client
+            .get_candles_sync(interval_str(interval), self.candles_limit)?;
+        if let Some(shared_candles_state) = self.shared_candles_state.as_ref() {
+            let mut buffer = shared_candles_state.write().unwrap();
+            buffer.clear(interval);
+            for candle in candles {
+                buffer.push(candle);
+            }
+        }
+        Ok(())
+    }
+
     pub fn new(
         venue: SpotVenue,
         symbol: String,
@@ -182,5 +203,14 @@ impl BinanceSpotExchange {
             stop_tx: None,
             handle: None,
         }
+    }
+}
+
+fn interval_str(interval: Interval) -> &'static str {
+    match interval {
+        Interval::M1 => "1m",
+        Interval::M5 => "5m",
+        Interval::M15 => "15m",
+        Interval::H1 => "1h",
     }
 }

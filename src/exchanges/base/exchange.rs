@@ -14,7 +14,9 @@ pub trait Exchange: Send + Sync {
     /// Gracefully stops all exchange activities and free resources.
     fn stop(&mut self) -> ();
 
-    /// Sets `shared_candles_state.interval` and populate it with historical data.
+    /// Sets `shared_candles_state.interval` and returns immediately.
+    /// Clears the buffer synchronously, then loads historical data in the background
+    /// (see `CandlesState::replace_history`). Never blocks the UI thread on the network.
     fn set_interval(&self, interval: Interval) -> ();
 
     /// Submits an order.

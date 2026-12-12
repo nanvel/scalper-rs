@@ -95,6 +95,29 @@ impl CandlesState {
         self.updated = Timestamp::now();
     }
 
+    /// Replaces the buffer with fetched history for `interval`.
+    /// Returns `false` and changes nothing if the interval was switched again in the meantime.
+    /// Keeps the live candle if it is newer than the history, and keeps `online` as it was.
+    pub fn replace_history(&mut self, interval: Interval, history: Vec<Candle>) -> bool {
+        if interval != self.interval {
+            return false;
+        }
+        let live = self.last();
+        let history_end = history.last().map(|c| c.open_time);
+        let online = self.online;
+        self.clear(interval);
+        self.online = online;
+        for candle in history {
+            self.push(candle);
+        }
+        if let Some(live) = live
+            && history_end.is_none_or(|end| live.open_time >= end)
+        {
+            self.push(live);
+        }
+        true
+    }
+
     pub fn to_candle(&self, interval: &Interval) -> Option<Candle> {
         if let Some(last_candle) = self.last() {
             let mut open = last_candle.open;
@@ -221,6 +244,44 @@ mod tests {
             aggregated_candle.volume,
             Decimal::from_str("4500.0").unwrap()
         );
+    }
+
+    fn candle_at(seconds: u64) -> Candle {
+        Candle {
+            open_time: Timestamp::from_seconds(seconds),
+            open: Decimal::from(1),
+            high: Decimal::from(1),
+            low: Decimal::from(1),
+            close: Decimal::from(1),
+            volume: Decimal::from(1),
+        }
+    }
+
+    #[test]
+    fn replace_history_ignores_stale_interval() {
+        let mut buffer = CandlesState::new(10, Interval::M5);
+        buffer.push(candle_at(300));
+        assert!(!buffer.replace_history(Interval::M1, vec![candle_at(0), candle_at(60)]));
+        assert_eq!(buffer.to_vec().len(), 1);
+        assert_eq!(buffer.interval, Interval::M5);
+    }
+
+    #[test]
+    fn replace_history_keeps_newer_live_candle() {
+        let mut buffer = CandlesState::new(10, Interval::M1);
+        buffer.push(candle_at(300));
+        assert!(buffer.replace_history(Interval::M1, vec![candle_at(180), candle_at(240)]));
+        let v = buffer.to_vec();
+        assert_eq!(v.len(), 3);
+        assert_eq!(v.last().unwrap().open_time, Timestamp::from_seconds(300));
+    }
+
+    #[test]
+    fn replace_history_preserves_online() {
+        let mut buffer = CandlesState::new(10, Interval::M1);
+        buffer.online = true;
+        assert!(buffer.replace_history(Interval::M1, vec![candle_at(60)]));
+        assert!(buffer.online);
     }
 }
 
