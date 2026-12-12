@@ -1,3 +1,4 @@
+use crate::exchanges::base::depth_sequencer::{DepthSequencer, SeqAction, SequenceMode};
 use crate::exchanges::base::streams::mark_offline;
 use super::client::BinanceClient;
 use crate::models::{
@@ -59,16 +60,31 @@ pub async fn start_market_stream(
         let mut buffer = shared_dom_state.write().unwrap();
         buffer.init_snapshot(bids, asks);
     }
+    let mut sequencer =
+        DepthSequencer::new(SequenceMode::Futures, depth_snapshot.last_update_id);
 
     while let Some(msg) = read.next().await {
         match msg {
             Ok(Message::Text(text)) => {
                 if let Some(data) = extract_inner(&text) {
                     if let Ok(event) = serde_json::from_value::<DepthUpdateEvent>(data.clone()) {
-                        let mut buffer = shared_dom_state.write().unwrap();
-                        if event.update_id <= depth_snapshot.last_update_id {
-                            continue;
+                        match sequencer.check(
+                            event.first_update_id,
+                            event.update_id,
+                            event.prev_update_id,
+                        ) {
+                            SeqAction::Skip => continue,
+                            SeqAction::Apply => {}
+                            SeqAction::Gap => {
+                                mark_offline(
+                                    &shared_candles_state,
+                                    &shared_dom_state,
+                                    &shared_order_flow_state,
+                                );
+                                return Err("order book gap".into());
+                            }
                         }
+                        let mut buffer = shared_dom_state.write().unwrap();
                         for b in event.bids.iter() {
                             if let (Ok(price), Ok(qty)) =
                                 (Decimal::from_str(&b[0]), Decimal::from_str(&b[1]))
@@ -181,8 +197,12 @@ struct KlineData {
 
 #[derive(Deserialize)]
 struct DepthUpdateEvent {
+    #[serde(rename = "U")]
+    first_update_id: u64,
     #[serde(rename = "u")]
     update_id: u64,
+    #[serde(rename = "pu")]
+    prev_update_id: Option<u64>,
     #[serde(rename = "b")]
     bids: Vec<[String; 2]>,
     #[serde(rename = "a")]
@@ -201,4 +221,20 @@ struct AggTradeEvent {
     maker: bool,
     #[serde(rename = "E")]
     event_time: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn depth_event_parses_sequence_fields() {
+        let e: DepthUpdateEvent = serde_json::from_str(
+            r#"{"e":"depthUpdate","E":1,"U":1,"u":2,"pu":0,"b":[],"a":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(e.first_update_id, 1);
+        assert_eq!(e.update_id, 2);
+        assert_eq!(e.prev_update_id, Some(0));
+    }
 }
