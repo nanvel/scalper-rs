@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Stop-loss and `cleanup_on_shutdown` now actually cancel open orders and flatten the position, with a reduce-only
+  order; shutdown waits up to 10 s for in-flight order requests
+- Fills that arrive before the REST response are no longer lost; cancelled orders are tracked as cancelled
+  (no "filled" sound) while their filled part still counts in the position
+- Unexpected order messages (unknown types, sides or missing fields) are ignored instead of crashing the app
+- Each stream reconnects on its own with backoff; a dropped connection no longer stops all data for the session
+- New orders and the stop-loss are blocked while market data is offline
+- HTTP requests time out (10 s) instead of hanging; interval switching no longer blocks the UI
+- Order book gaps are detected on Binance and Gate.io, and the book resyncs from a fresh snapshot
+- Prices far from the current price are drawn off-screen instead of on the center line
+- Order quantities are exact multiples of the step size and meet the minimum notional; the lot size follows the
+  current price
+- Binance Spot reads the `NOTIONAL` filter; signed futures requests send `recvWindow`
+
+### Added
+
+- `maker_fee` / `taker_fee` config options and config validation at startup
+- CI: `cargo fmt --check`, `cargo clippy` and `cargo test`
+
+### Changed
+
+- Binance Spot and Binance.US Spot share one implementation
+- Stream errors are reported through the status bar instead of stdout
+
 ## [0.1.0] - 2025-09-25
 
 ## [1.0.0] - 2026-01-03

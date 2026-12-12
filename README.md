@@ -22,8 +22,13 @@ Options:
       --exchange <EXCHANGE>  
       --theme <THEME> (dark, light, auto)       
       --lot-size <LOT_SIZE> (lot size in quote)
-      --sl-pnl <SL_PNL> (optional, flat position and cancel orders when PnL reaches this value)
+      --sl-pnl <SL_PNL> (optional, stop-loss PnL, see below)
 ```
+
+Stop-loss: when `--sl-pnl` (or `sl_pnl` in the config) is set and the PnL drops below it, the app cancels all open
+orders and sends a reduce-only market order that flattens the position. It fires once per session, and it is
+skipped while market data is offline (it is evaluated again on fresh prices once the connection is back).
+While market data is offline, orders that open or increase a position are refused; flattening (`0`) still works.
 
 Available exchanges (`src::exchanges::factory`):
 
@@ -42,7 +47,7 @@ Usage:
 - `+` - submit a market buy order (use lot size * multiplier)
 - `-` - submit a marker sell order
 - `0` (zero) - flat current position
-- `C` - cancel all open orders
+- `C` - cancel all open orders and clear price alerts
 - `R` - reverse current position
 - `Ctrl + LBC (Left Button Click)` - submit a limit order
 - `Ctrl + Shift + LBC` - submit a stop order
@@ -53,6 +58,8 @@ Usage:
 See `src/models/config.rs` for available configuration options.
 
 The config file should be placed in `$HOME/.scalper-rs/config` (toml format).
+Invalid values (e.g. `lot_size <= 0`, a `lot_mult_*` below 1, or a fee outside `[0, 0.01)`) stop the app at startup.
+`maker_fee` and `taker_fee` (defaults 0.02% and 0.05%) are used to estimate commission in the PnL.
 Example:
 
 ```toml
