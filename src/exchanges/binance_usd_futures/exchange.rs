@@ -1,4 +1,4 @@
-use super::client::BinanceClient;
+use super::client::{BinanceClient, Fees};
 use super::market_stream::start_market_stream;
 use super::open_interest_stream::start_open_interest_stream;
 use super::orders_stream::start_orders_stream;
@@ -263,11 +263,13 @@ impl BinanceUSDFuturesExchange {
         logs_sender: Sender<Log>,
         access_key: Option<String>,
         secret_key: Option<String>,
+        fees: Fees,
     ) -> Self {
         let client = Arc::new(BinanceClient::new(
             symbol.clone(),
             access_key.clone(),
             secret_key.clone(),
+            fees,
         ));
 
         Self {

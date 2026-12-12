@@ -15,6 +15,23 @@ const BASE_URL: &str = "https://fapi.binance.com";
 /// Milliseconds a signed request stays valid after its timestamp.
 const RECV_WINDOW: &str = "5000";
 
+/// Commission rates used to estimate fees per order.
+#[derive(Clone, Copy, Debug)]
+pub struct Fees {
+    pub maker: Decimal,
+    pub taker: Decimal,
+}
+
+impl Fees {
+    /// LIMIT orders pay the maker rate, everything else the taker rate.
+    pub fn rate(&self, order_type: &str) -> Decimal {
+        match order_type {
+            "LIMIT" => self.maker,
+            _ => self.taker,
+        }
+    }
+}
+
 pub fn parse_order_status(s: &str) -> OrderStatus {
     match s {
         "NEW" | "PARTIALLY_FILLED" => OrderStatus::Pending,
@@ -67,18 +84,29 @@ pub struct BinanceClient {
     symbol: String,
     access_key: Option<String>,
     secret_key: Option<String>,
+    fees: Fees,
     runtime: Runtime,
 }
 
 impl BinanceClient {
-    pub fn new(symbol: String, access_key: Option<String>, secret_key: Option<String>) -> Self {
+    pub fn new(
+        symbol: String,
+        access_key: Option<String>,
+        secret_key: Option<String>,
+        fees: Fees,
+    ) -> Self {
         Self {
+            fees,
             client: http_client(),
             symbol,
             access_key,
             secret_key,
             runtime: Runtime::new().expect("Failed to create BinanceClient Tokio runtime"),
         }
+    }
+
+    pub fn fees(&self) -> &Fees {
+        &self.fees
     }
 
     pub fn has_auth(&self) -> bool {
@@ -422,7 +450,7 @@ impl BinanceClient {
             executed_quantity: resp.executed_qty,
             price,
             average_price: resp.avg_price,
-            commission: resp.commission(),
+            commission: resp.commission(&self.fees),
             timestamp: Timestamp::from_milliseconds(resp.update_time),
             is_update: false,
         })
@@ -450,7 +478,7 @@ impl BinanceClient {
                 _ => resp.price,
             },
             average_price: resp.avg_price,
-            commission: resp.commission(),
+            commission: resp.commission(&self.fees),
             timestamp: Timestamp::from_milliseconds(resp.update_time),
             is_update: false,
         })
@@ -493,7 +521,7 @@ impl BinanceClient {
             executed_quantity: resp.executed_qty,
             price: resp.price,
             average_price: resp.avg_price,
-            commission: resp.commission(),
+            commission: resp.commission(&self.fees),
             timestamp: Timestamp::from_milliseconds(resp.update_time),
             is_update: false,
         })
@@ -649,12 +677,8 @@ pub struct BinanceOrder {
 }
 
 impl BinanceOrder {
-    pub fn commission(&self) -> Decimal {
-        let rate = match self.order_type.as_str() {
-            "LIMIT" => Decimal::from_str("0.0002").unwrap(),
-            _ => Decimal::from_str("0.0005").unwrap(),
-        };
-        self.executed_qty * self.avg_price * rate
+    pub fn commission(&self, fees: &Fees) -> Decimal {
+        self.executed_qty * self.avg_price * fees.rate(&self.order_type)
     }
 }
 

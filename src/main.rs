@@ -31,6 +31,11 @@ fn main() {
         std::process::exit(1);
     });
 
+    if let Err(err) = config.validate() {
+        logs_manager.log_error(&format!("Invalid config: {}", err));
+        std::process::exit(1);
+    }
+
     logs_manager.set_with_sound(config.sound);
 
     let mut interval = Interval::M1;

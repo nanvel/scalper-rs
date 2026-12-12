@@ -1,4 +1,4 @@
-use super::client::{BinanceClient, parse_order_status};
+use super::client::{BinanceClient, Fees, parse_order_status};
 use crate::exchanges::binance_base::errors::BinanceError;
 use crate::models::{Log, LogLevel, Order, OrderSide, OrderStatus, OrderType, Timestamp};
 use futures_util::stream::StreamExt;
@@ -60,7 +60,7 @@ pub async fn start_orders_stream(
                 if let Ok(er) = serde_json::from_value::<ExecutionReport>(candidate)
                     && let Some(sym) = &er.symbol
                     && sym.eq_ignore_ascii_case(symbol)
-                    && let Some(order) = parse_execution_report(&er)
+                    && let Some(order) = parse_execution_report(&er, client.fees())
                 {
                     orders_sender.send(order).ok();
                 }
@@ -77,7 +77,7 @@ pub async fn start_orders_stream(
 /// Converts an ORDER_TRADE_UPDATE payload into an `Order`.
 /// Returns `None` for messages the app does not handle (unknown types or sides,
 /// missing fields, expired STOP_MARKET orders that turned into MARKET orders).
-pub fn parse_execution_report(er: &ExecutionReport) -> Option<Order> {
+pub fn parse_execution_report(er: &ExecutionReport, fees: &Fees) -> Option<Order> {
     let order_type_str = er.order_type.as_deref()?;
     let status_str = er.current_order_status.as_deref()?;
 
@@ -114,11 +114,7 @@ pub fn parse_execution_report(er: &ExecutionReport) -> Option<Order> {
         },
     };
 
-    let rate = match order_type {
-        OrderType::Limit => Decimal::from_str("0.0002").unwrap(),
-        _ => Decimal::from_str("0.0005").unwrap(),
-    };
-    let commission = executed_qty * avg_price * rate;
+    let commission = executed_qty * avg_price * fees.rate(order_type_str);
 
     let id = match er.algo_order_id {
         Some(id) => format!("algo-{}", id),
@@ -173,6 +169,11 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    const FEES: Fees = Fees {
+        maker: Decimal::from_parts(2, 0, 0, false, 4),
+        taker: Decimal::from_parts(5, 0, 0, false, 4),
+    };
+
     fn report(v: Value) -> ExecutionReport {
         serde_json::from_value(v).unwrap()
     }
@@ -189,7 +190,7 @@ mod tests {
 
     #[test]
     fn parses_filled_market_order() {
-        let o = parse_execution_report(&report(base())).unwrap();
+        let o = parse_execution_report(&report(base()), &FEES).unwrap();
         assert_eq!(o.id, "123");
         assert_eq!(o.order_status, OrderStatus::Filled);
         assert_eq!(o.executed_quantity, Decimal::from_str("0.01").unwrap());
@@ -199,19 +200,19 @@ mod tests {
 
     #[test]
     fn unknown_order_type_is_ignored() {
-        assert!(parse_execution_report(&report(with("o", json!("TAKE_PROFIT_MARKET")))).is_none());
+        assert!(parse_execution_report(&report(with("o", json!("TAKE_PROFIT_MARKET"))), &FEES).is_none());
     }
 
     #[test]
     fn unknown_side_is_ignored() {
-        assert!(parse_execution_report(&report(with("S", json!("X")))).is_none());
+        assert!(parse_execution_report(&report(with("S", json!("X"))), &FEES).is_none());
     }
 
     #[test]
     fn missing_avg_price_is_ignored() {
         let mut v = base();
         v.as_object_mut().unwrap().remove("ap");
-        assert!(parse_execution_report(&report(v)).is_none());
+        assert!(parse_execution_report(&report(v), &FEES).is_none());
     }
 
     #[test]
@@ -220,14 +221,27 @@ mod tests {
         v["o"] = json!("LIMIT");
         v["X"] = json!("CANCELED");
         v["p"] = json!("49000");
-        let o = parse_execution_report(&report(v)).unwrap();
+        let o = parse_execution_report(&report(v), &FEES).unwrap();
         assert_eq!(o.order_status, OrderStatus::Canceled);
         assert_eq!(o.price, Decimal::from(49000));
     }
 
     #[test]
     fn algo_order_id_is_prefixed() {
-        let o = parse_execution_report(&report(with("si", json!(55)))).unwrap();
+        let o = parse_execution_report(&report(with("si", json!(55))), &FEES).unwrap();
         assert_eq!(o.id, "algo-55");
+    }
+
+    #[test]
+    fn commission_uses_configured_taker_fee() {
+        let mut v = base();
+        v["z"] = json!("2");
+        v["ap"] = json!("100");
+        let fees = Fees {
+            maker: Decimal::from_str("0.0002").unwrap(),
+            taker: Decimal::from_str("0.001").unwrap(),
+        };
+        let o = parse_execution_report(&report(v), &fees).unwrap();
+        assert_eq!(o.commission, Decimal::from_str("0.2").unwrap());
     }
 }

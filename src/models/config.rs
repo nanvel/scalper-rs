@@ -37,6 +37,13 @@ pub struct Config {
 
     pub sl_pnl: Option<Decimal>,
 
+    /// Commission rate for LIMIT (maker) orders, e.g. 0.0002 = 0.02%.
+    #[serde(default = "default_maker_fee")]
+    pub maker_fee: Decimal,
+    /// Commission rate for MARKET and STOP (taker) orders, e.g. 0.0005 = 0.05%.
+    #[serde(default = "default_taker_fee")]
+    pub taker_fee: Decimal,
+
     #[serde(default)]
     pub sound: bool,
 
@@ -81,6 +88,14 @@ fn default_mult_3() -> Option<usize> {
 
 fn default_mult_4() -> Option<usize> {
     Some(10)
+}
+
+fn default_maker_fee() -> Decimal {
+    Decimal::new(2, 4)
+}
+
+fn default_taker_fee() -> Decimal {
+    Decimal::new(5, 4)
 }
 
 fn default_width() -> usize {
@@ -137,8 +152,73 @@ impl Config {
         Ok(config)
     }
 
+    /// Rejects values that would make the app send invalid orders.
+    pub fn validate(&self) -> Result<(), String> {
+        match self.lot_size {
+            Some(size) if size > Decimal::ZERO => {}
+            Some(size) => return Err(format!("lot_size must be > 0, got {}", size)),
+            None => return Err("lot_size is missing".to_string()),
+        }
+        for (name, mult) in [
+            ("lot_mult_1", self.lot_mult_1),
+            ("lot_mult_2", self.lot_mult_2),
+            ("lot_mult_3", self.lot_mult_3),
+            ("lot_mult_4", self.lot_mult_4),
+        ] {
+            match mult {
+                Some(m) if m >= 1 => {}
+                Some(m) => return Err(format!("{} must be >= 1, got {}", name, m)),
+                None => return Err(format!("{} is missing", name)),
+            }
+        }
+        let max_fee = Decimal::new(1, 2);
+        for (name, fee) in [("maker_fee", self.maker_fee), ("taker_fee", self.taker_fee)] {
+            if fee < Decimal::ZERO || fee >= max_fee {
+                return Err(format!("{} must be in [0, 0.01), got {}", name, fee));
+            }
+        }
+        Ok(())
+    }
+
     fn config_path() -> Result<PathBuf, Box<dyn std::error::Error>> {
         let home = dirs::home_dir().ok_or("No home directory.")?;
         Ok(home.join(".scalper-rs").join("config"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::str::FromStr;
+
+    fn parse(s: &str) -> Config {
+        toml::from_str::<Config>(s).unwrap()
+    }
+
+    #[test]
+    fn fees_default_when_missing() {
+        let c = parse("");
+        assert_eq!(c.maker_fee, Decimal::from_str("0.0002").unwrap());
+        assert_eq!(c.taker_fee, Decimal::from_str("0.0005").unwrap());
+    }
+
+    #[test]
+    fn validate_rejects_zero_multiplier() {
+        assert!(parse("lot_mult_2 = 0").validate().is_err());
+    }
+
+    #[test]
+    fn validate_rejects_non_positive_lot_size() {
+        assert!(parse("lot_size = 0").validate().is_err());
+    }
+
+    #[test]
+    fn validate_rejects_huge_fee() {
+        assert!(parse("taker_fee = 0.5").validate().is_err());
+    }
+
+    #[test]
+    fn validate_accepts_defaults() {
+        assert!(parse("").validate().is_ok());
     }
 }
