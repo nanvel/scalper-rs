@@ -163,6 +163,10 @@ impl Orders {
         false
     }
 
+    pub fn get(&self, id: &str) -> Option<&Order> {
+        self.orders.iter().find(|o| o.id == id)
+    }
+
     pub fn base_balance(&self) -> Decimal {
         let mut balance = Decimal::ZERO;
         for order in &self.orders {

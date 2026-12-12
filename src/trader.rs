@@ -206,6 +206,10 @@ impl Trader {
         }
     }
 
+    pub fn get_order(&self, id: &str) -> Option<&Order> {
+        self.orders.get(id)
+    }
+
     pub fn get_last_closed_order(&self) -> Option<&Order> {
         self.orders.last_closed()
     }

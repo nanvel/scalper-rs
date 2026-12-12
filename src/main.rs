@@ -1,9 +1,11 @@
+mod actions;
 mod exchanges;
 mod models;
 mod renderer;
 mod trader;
 mod utils;
 
+use crate::actions::{drain_orders, exit_position};
 use crate::exchanges::ExchangeFactory;
 use crate::models::{Log, LogLevel, Orders, Sound};
 use crate::renderer::Renderer;
@@ -93,27 +95,17 @@ fn main() {
     prevent_sleep();
 
     let consume_orders = |trader: &mut Trader| {
-        let mut consumed = false;
-        match orders_receiver.try_recv() {
-            Ok(value) => {
-                let order_str = value.to_string();
-                let filled = trader.consume_order(value);
-                if filled {
-                    logs_sender
-                        .send(Log::new(
-                            LogLevel::Info,
-                            order_str,
-                            Some(Sound::OrderFilled),
-                        ))
-                        .ok();
-                }
-                consumed = true;
-            }
-            Err(mpsc::TryRecvError::Empty) => {}
-            Err(mpsc::TryRecvError::Disconnected) => {}
+        let drained = drain_orders(&orders_receiver, trader);
+        for order in drained.filled {
+            logs_sender
+                .send(Log::new(
+                    LogLevel::Info,
+                    order.to_string(),
+                    Some(Sound::OrderFilled),
+                ))
+                .ok();
         }
-
-        consumed
+        drained.any
     };
 
     let mut force_redraw = true;
@@ -265,14 +257,7 @@ fn main() {
             {
                 if trader.get_pnl() < -sl_pnl.abs() {
                     sl_triggered = true;
-
-                    trader.flat();
-                    consume_orders(&mut trader);
-                    for o in trader.get_open_orders() {
-                        exchange.cancel_order(o.clone());
-                    }
-                    consume_orders(&mut trader);
-                    trader.flat();
+                    exit_position(&trader, exchange.as_ref());
                     force_redraw = true;
 
                     logs_sender
@@ -307,13 +292,8 @@ fn main() {
     }
 
     if config.cleanup_on_shutdown {
-        trader.flat();
         consume_orders(&mut trader);
-        for o in trader.get_open_orders() {
-            exchange.cancel_order(o.clone());
-        }
-        consume_orders(&mut trader);
-        trader.flat();
+        exit_position(&trader, exchange.as_ref());
     }
 
     exchange.stop();
