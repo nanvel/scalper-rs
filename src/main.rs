@@ -129,7 +129,7 @@ fn main() {
 
         {
             let order_book = shared_state.order_book.read().unwrap();
-            trader.set_bid_ask(order_book.bid(), order_book.ask());
+            trader.set_market(order_book.bid(), order_book.ask(), order_book.online);
         }
 
         logs_manager.consume();
@@ -152,6 +152,22 @@ fn main() {
 
         if window.is_key_pressed(Key::Key4, minifb::KeyRepeat::No) {
             trader.set_size_multiplier_index(3);
+        }
+
+        let opening_key_pressed = window.is_key_pressed(Key::Equal, minifb::KeyRepeat::No)
+            || window.is_key_pressed(Key::Minus, minifb::KeyRepeat::No)
+            || window.is_key_pressed(Key::R, minifb::KeyRepeat::No)
+            || (ctrl_pressed
+                && window.get_mouse_down(MouseButton::Left)
+                && !left_was_pressed);
+        if opening_key_pressed && !trader.is_online() {
+            logs_sender
+                .send(Log::new(
+                    LogLevel::Warning("OFFLINE".to_string(), None),
+                    "Market data offline, order not sent".to_string(),
+                    None,
+                ))
+                .ok();
         }
 
         if window.is_key_pressed(Key::Equal, minifb::KeyRepeat::No) {
@@ -251,24 +267,18 @@ fn main() {
             force_redraw = true;
         }
 
-        if trader.bid.is_some() {
-            if let Some(sl_pnl) = config.sl_pnl
-                && !sl_triggered
-            {
-                if trader.get_pnl() < -sl_pnl.abs() {
-                    sl_triggered = true;
-                    exit_position(&trader, exchange.as_ref());
-                    force_redraw = true;
+        if !sl_triggered && trader.sl_breached() {
+            sl_triggered = true;
+            exit_position(&trader, exchange.as_ref());
+            force_redraw = true;
 
-                    logs_sender
-                        .send(Log::new(
-                            LogLevel::Error("SL".to_string()),
-                            format!("Stop-loss triggered at pnl: {:.2}", trader.get_pnl()),
-                            None,
-                        ))
-                        .unwrap()
-                }
-            }
+            logs_sender
+                .send(Log::new(
+                    LogLevel::Error("SL".to_string()),
+                    format!("Stop-loss triggered at pnl: {:.2}", trader.get_pnl()),
+                    None,
+                ))
+                .ok();
         }
 
         let (window_width, window_height) = window.get_size();

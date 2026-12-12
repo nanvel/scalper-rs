@@ -11,6 +11,7 @@ pub struct Trader {
     size_base: Option<Decimal>,
     pub bid: Option<Decimal>,
     pub ask: Option<Decimal>,
+    online: bool,
     sl_pnl: Option<Decimal>,
 }
 
@@ -31,6 +32,7 @@ impl Trader {
             size_base: None,
             bid: None,
             ask: None,
+            online: false,
             sl_pnl,
         }
     }
@@ -58,6 +60,9 @@ impl Trader {
     }
 
     pub fn market_buy(&mut self) -> Option<NewOrder> {
+        if !self.online {
+            return None;
+        }
         if let Some(size) = self.get_work_size() {
             Some(NewOrder {
                 order_type: OrderType::Market,
@@ -72,6 +77,9 @@ impl Trader {
     }
 
     pub fn market_sell(&mut self) -> Option<NewOrder> {
+        if !self.online {
+            return None;
+        }
         if let Some(size) = self.get_work_size() {
             Some(NewOrder {
                 order_type: OrderType::Market,
@@ -86,6 +94,9 @@ impl Trader {
     }
 
     pub fn limit(&mut self, price: Decimal) -> Option<NewOrder> {
+        if !self.online {
+            return None;
+        }
         if let Some(bid) = self.bid {
             if let Some(size) = self.get_work_size() {
                 Some(NewOrder {
@@ -108,6 +119,9 @@ impl Trader {
     }
 
     pub fn stop(&mut self, price: Decimal) -> Option<NewOrder> {
+        if !self.online {
+            return None;
+        }
         if let Some(bid) = self.bid {
             if let Some(size) = self.get_work_size() {
                 Some(NewOrder {
@@ -155,6 +169,9 @@ impl Trader {
     }
 
     pub fn reverse(&self) -> Option<NewOrder> {
+        if !self.online {
+            return None;
+        }
         let balance = self.orders.base_balance();
         if balance != Decimal::ZERO {
             if balance > Decimal::ZERO {
@@ -233,12 +250,27 @@ impl Trader {
         self.size_multiplier_options[self.size_multiplier_index]
     }
 
-    pub fn set_bid_ask(&mut self, bid: Option<Decimal>, ask: Option<Decimal>) {
+    /// Updates the market view. Missing prices keep the last known value.
+    pub fn set_market(&mut self, bid: Option<Decimal>, ask: Option<Decimal>, online: bool) {
         if bid.is_some() {
             self.bid = bid;
         }
         if ask.is_some() {
             self.ask = ask;
+        }
+        self.online = online;
+    }
+
+    /// Whether market data is live. Orders that open or grow a position are refused while offline.
+    pub fn is_online(&self) -> bool {
+        self.online
+    }
+
+    /// True when the stop-loss PnL limit is crossed on live market data.
+    pub fn sl_breached(&self) -> bool {
+        match self.sl_pnl {
+            Some(sl_pnl) => self.online && self.get_pnl() < -sl_pnl.abs(),
+            None => false,
         }
     }
 
@@ -273,6 +305,7 @@ mod tests {
             o.quantity = dec(qty);
             t.consume_order(o);
         }
+        t.set_market(Some(dec("100")), Some(dec("101")), true);
         t
     }
 
@@ -292,5 +325,39 @@ mod tests {
         let o = t.reverse().unwrap();
         assert_eq!(o.quantity, dec("4"));
         assert!(!o.reduce_only);
+    }
+
+    #[test]
+    fn opening_orders_blocked_when_offline() {
+        let mut t = trader_with(&[(OrderSide::Buy, "1")]);
+        t.set_market(Some(dec("100")), Some(dec("101")), false);
+        assert!(t.market_buy().is_none());
+        assert!(t.market_sell().is_none());
+        assert!(t.limit(dec("99")).is_none());
+        assert!(t.stop(dec("99")).is_none());
+        assert!(t.reverse().is_none());
+    }
+
+    #[test]
+    fn flat_allowed_when_offline() {
+        let mut t = trader_with(&[(OrderSide::Buy, "1")]);
+        t.set_market(Some(dec("100")), Some(dec("101")), false);
+        assert!(t.flat().is_some());
+    }
+
+    #[test]
+    fn sl_not_breached_when_offline() {
+        let mut t = trader_with(&[(OrderSide::Buy, "1")]);
+        t.sl_pnl = Some(dec("-1"));
+        t.set_market(Some(dec("98")), Some(dec("99")), false);
+        assert!(!t.sl_breached());
+    }
+
+    #[test]
+    fn sl_breached_when_pnl_below_limit() {
+        let mut t = trader_with(&[(OrderSide::Buy, "1")]);
+        t.sl_pnl = Some(dec("-1"));
+        t.set_market(Some(dec("98")), Some(dec("99")), true);
+        assert!(t.sl_breached());
     }
 }
