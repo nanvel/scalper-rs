@@ -3,4 +3,4 @@ pub mod errors;
 pub mod exchange;
 pub mod pending;
 
-pub use client::USER_AGENT;
+pub use client::http_client;

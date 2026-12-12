@@ -1,4 +1,4 @@
-use crate::exchanges::base::USER_AGENT;
+use crate::exchanges::base::http_client;
 use crate::exchanges::binance_base::auth::{build_signed_query, get_timestamp};
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
 use crate::models::{Candle, Symbol, Timestamp};
@@ -30,7 +30,7 @@ impl BinanceClient {
         secret_key: Option<String>,
     ) -> Self {
         Self {
-            client: Client::builder().user_agent(USER_AGENT).build().unwrap(),
+            client: http_client(),
             venue,
             symbol,
             access_key,

@@ -1,4 +1,4 @@
-use crate::exchanges::base::USER_AGENT;
+use crate::exchanges::base::http_client;
 use crate::models::{Candle, Symbol, Timestamp};
 use hmac::{Hmac, Mac};
 use reqwest::{Client, Response};
@@ -57,7 +57,7 @@ type Result<T> = std::result::Result<T, GateioError>;
 impl GateioClient {
     pub fn new(contract: String, access_key: Option<String>, secret_key: Option<String>) -> Self {
         Self {
-            client: Client::builder().user_agent(USER_AGENT).build().unwrap(),
+            client: http_client(),
             settle: "usdt".to_string(),
             contract,
             access_key,
