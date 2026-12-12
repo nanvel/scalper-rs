@@ -36,6 +36,7 @@ impl Exchange for BinanceSpotExchange {
         interval: Interval,
     ) -> Result<(Symbol, SharedState), Box<dyn std::error::Error>> {
         let symbol = self.client.get_symbol_sync()?;
+        symbol.validate()?;
 
         let shared_candles_state =
             Arc::new(RwLock::new(CandlesState::new(self.candles_limit, interval)));
