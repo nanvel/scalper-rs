@@ -57,11 +57,8 @@ mod tests {
         fn name(&self) -> &str {
             "recording"
         }
-        fn start(
-            &mut self,
-            _: Interval,
-        ) -> Result<(Symbol, SharedState), Box<dyn std::error::Error>> {
-            Err("not supported".into())
+        fn start(&mut self, _: Interval) -> anyhow::Result<(Symbol, SharedState)> {
+            Err(anyhow::anyhow!("not supported"))
         }
         fn stop(&mut self) {}
         fn set_interval(&self, _: Interval) {}

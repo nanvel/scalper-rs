@@ -10,7 +10,7 @@ pub async fn start_open_interest_stream(
     _settle: &str,
     shared_open_interest_state: SharedOpenInterestState,
     logs: &Sender<Log>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> anyhow::Result<()> {
     let get_oi = async |limit| match client.get_contract_stats(limit).await {
         Ok(contract_stats_list) => {
             let mut buffer = shared_open_interest_state.write().unwrap();

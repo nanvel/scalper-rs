@@ -5,7 +5,7 @@ use tokio::time::{Duration, sleep};
 pub async fn start_open_interest_stream(
     client: &BinanceClient,
     open_interest_state: SharedOpenInterestState,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> anyhow::Result<()> {
     let result = poll_open_interest(client, &open_interest_state).await;
     if result.is_err()
         && let Ok(mut state) = open_interest_state.write()
@@ -18,7 +18,7 @@ pub async fn start_open_interest_stream(
 async fn poll_open_interest(
     client: &BinanceClient,
     open_interest_state: &SharedOpenInterestState,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> anyhow::Result<()> {
     let hist = client.get_open_interest_hist().await?;
 
     {

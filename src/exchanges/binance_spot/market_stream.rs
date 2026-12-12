@@ -18,7 +18,7 @@ pub async fn start_market_stream(
     shared_candles_state: SharedCandlesState,
     shared_dom_state: SharedOrderBookState,
     shared_order_flow_state: SharedOrderFlowState,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> anyhow::Result<()> {
     let ws_url = format!(
         "{}/stream?streams={}@kline_1m/{}@depth@100ms/{}@aggTrade",
         client.venue().ws_url(),
@@ -78,7 +78,7 @@ pub async fn start_market_stream(
                                     &shared_dom_state,
                                     &shared_order_flow_state,
                                 );
-                                return Err("order book gap".into());
+                                anyhow::bail!("order book gap");
                             }
                         }
                         let mut buffer = shared_dom_state.write().unwrap();

@@ -20,7 +20,7 @@ pub async fn start_market_stream(
     shared_candles_state: SharedCandlesState,
     shared_dom_state: SharedOrderBookState,
     shared_order_flow_state: SharedOrderFlowState,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> anyhow::Result<()> {
     let ws_url = "wss://fx-ws.gateio.ws/v4/ws/usdt";
     let (ws_stream, _) = connect_async(ws_url).await?;
     let (mut write, mut read) = ws_stream.split();
@@ -118,7 +118,7 @@ pub async fn start_market_stream(
                                             &shared_dom_state,
                                             &shared_order_flow_state,
                                         );
-                                        return Err("order book gap".into());
+                                        anyhow::bail!("order book gap");
                                     }
                                 }
                             }

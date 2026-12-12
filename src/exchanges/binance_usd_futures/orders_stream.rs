@@ -15,7 +15,7 @@ pub async fn start_orders_stream(
     symbol: &str,
     logs_sender: &Sender<Log>,
     orders_sender: Sender<Order>,
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> anyhow::Result<()> {
     if !client.has_auth() {
         loop {
             sleep(Duration::from_secs(5)).await;

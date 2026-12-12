@@ -1,30 +1,18 @@
-use serde::Deserialize;
-use std::fmt;
+use thiserror::Error;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Error)]
 pub enum BinanceError {
+    #[error("HTTP error: {0}")]
     HttpError(String),
+    #[error("Auth error: {0}")]
     AuthError(String),
+    #[error("API error {code}: {msg}")]
     ApiError { code: i32, msg: String },
+    #[error("Parse error: {0}")]
     ParseError(String),
-    WebSocketError(String),
+    #[error("Invalid parameter: {0}")]
     InvalidParameter(String),
 }
-
-impl fmt::Display for BinanceError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            BinanceError::HttpError(msg) => write!(f, "HTTP error: {}", msg),
-            BinanceError::AuthError(msg) => write!(f, "Auth error: {}", msg),
-            BinanceError::ApiError { code, msg } => write!(f, "API error {}: {}", code, msg),
-            BinanceError::ParseError(msg) => write!(f, "Parse error: {}", msg),
-            BinanceError::WebSocketError(msg) => write!(f, "WebSocket error: {}", msg),
-            BinanceError::InvalidParameter(msg) => write!(f, "Invalid parameter: {}", msg),
-        }
-    }
-}
-
-impl std::error::Error for BinanceError {}
 
 impl From<reqwest::Error> for BinanceError {
     fn from(err: reqwest::Error) -> Self {

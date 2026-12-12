@@ -34,12 +34,9 @@ impl Exchange for BinanceUSDFuturesExchange {
         self.name
     }
 
-    fn start(
-        &mut self,
-        interval: Interval,
-    ) -> Result<(Symbol, SharedState), Box<dyn std::error::Error>> {
+    fn start(&mut self, interval: Interval) -> anyhow::Result<(Symbol, SharedState)> {
         let symbol = self.client.get_symbol_sync()?;
-        symbol.validate()?;
+        symbol.validate().map_err(anyhow::Error::msg)?;
 
         let shared_candles_state =
             Arc::new(RwLock::new(CandlesState::new(self.candles_limit, interval)));
@@ -246,7 +243,7 @@ impl Exchange for BinanceUSDFuturesExchange {
 
 impl BinanceUSDFuturesExchange {
     /// Loads candle history before the streams start; errors abort `start()`.
-    fn load_history_sync(&self, interval: Interval) -> Result<(), Box<dyn std::error::Error>> {
+    fn load_history_sync(&self, interval: Interval) -> anyhow::Result<()> {
         let candles = self
             .client
             .get_candles_sync(interval_str(interval), self.candles_limit)?;

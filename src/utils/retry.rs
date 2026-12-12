@@ -41,14 +41,14 @@ impl Backoff {
 pub async fn run_forever<F, Fut>(name: &'static str, logs: &Sender<Log>, mut task: F)
 where
     F: FnMut() -> Fut,
-    Fut: Future<Output = Result<(), Box<dyn std::error::Error>>>,
+    Fut: Future<Output = anyhow::Result<()>>,
 {
     let mut backoff = Backoff::new(MIN_BACKOFF, MAX_BACKOFF);
     loop {
         let started = Instant::now();
         let message = match task().await {
             Ok(()) => "disconnected".to_string(),
-            Err(e) => e.to_string(),
+            Err(e) => format!("{e:#}"),
         };
         logs.send(Log::new(
             LogLevel::Warning(name.to_string(), Some(5)),

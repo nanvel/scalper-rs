@@ -6,10 +6,7 @@ pub trait Exchange: Send + Sync {
 
     /// Should return Symbol and SharedState, and then keep them updated.
     /// Use channels to log errors and important events.
-    fn start(
-        &mut self,
-        interval: Interval,
-    ) -> Result<(Symbol, SharedState), Box<dyn std::error::Error>>;
+    fn start(&mut self, interval: Interval) -> anyhow::Result<(Symbol, SharedState)>;
 
     /// Gracefully stops all exchange activities and free resources.
     fn stop(&mut self) -> ();

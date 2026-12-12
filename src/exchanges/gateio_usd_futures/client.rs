@@ -16,32 +16,15 @@ pub struct GateioClient {
     runtime: Runtime,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum GateioError {
-    Reqwest(reqwest::Error),
+    #[error("Request error: {0}")]
+    Reqwest(#[from] reqwest::Error),
+    #[error("Parse error: {0}")]
     Parse(String),
+    #[error("API error {label}: {message}")]
     Api { label: String, message: String },
 }
-
-impl From<reqwest::Error> for GateioError {
-    fn from(err: reqwest::Error) -> Self {
-        GateioError::Reqwest(err)
-    }
-}
-
-impl std::fmt::Display for GateioError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            GateioError::Reqwest(e) => write!(f, "Request error: {}", e),
-            GateioError::Parse(e) => write!(f, "Parse error: {}", e),
-            GateioError::Api { label, message } => {
-                write!(f, "API error {}: {}", label, message)
-            }
-        }
-    }
-}
-
-impl std::error::Error for GateioError {}
 
 type Result<T> = std::result::Result<T, GateioError>;
 

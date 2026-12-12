@@ -27,7 +27,7 @@ fn main() {
     let mut logs_manager = LogManager::new(logs_receiver, Term::stdout(), false);
 
     let config = Config::load().unwrap_or_else(|err| {
-        logs_manager.log_error(&format!("Error loading config: {}", err));
+        logs_manager.log_error(&format!("Error loading config: {:#}", err));
         std::process::exit(1);
     });
 
@@ -53,7 +53,7 @@ fn main() {
     });
 
     let (symbol, shared_state) = exchange.start(interval).unwrap_or_else(|err| {
-        logs_manager.log_error(&format!("Error starting streams: {}", err));
+        logs_manager.log_error(&format!("Error starting streams: {:#}", err));
         std::process::exit(1);
     });
 

@@ -1,4 +1,5 @@
 use super::color_schema::Theme;
+use anyhow::Context;
 use clap::Parser;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -107,23 +108,21 @@ fn default_height() -> usize {
 }
 
 impl Config {
-    pub fn load() -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn load() -> anyhow::Result<Self> {
         let config_path = Self::config_path()?;
 
         let contents = match fs::read_to_string(&config_path) {
             Ok(c) => c,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(err) => {
-                return Err(format!(
-                    "Failed to read config file at {}: {}",
-                    config_path.display(),
-                    err
-                )
-                .into());
+                return Err(err).with_context(|| {
+                    format!("Failed to read config file at {}", config_path.display())
+                });
             }
         };
 
-        let mut config: Config = toml::from_str(&contents)?;
+        let mut config: Config = toml::from_str(&contents)
+            .with_context(|| format!("Failed to parse config file at {}", config_path.display()))?;
 
         let cli_overrides = Cli::parse();
         config.symbol = cli_overrides.symbol.clone();
@@ -180,8 +179,8 @@ impl Config {
         Ok(())
     }
 
-    fn config_path() -> Result<PathBuf, Box<dyn std::error::Error>> {
-        let home = dirs::home_dir().ok_or("No home directory.")?;
+    fn config_path() -> anyhow::Result<PathBuf> {
+        let home = dirs::home_dir().context("No home directory.")?;
         Ok(home.join(".scalper-rs").join("config"))
     }
 }

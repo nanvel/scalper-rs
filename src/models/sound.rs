@@ -8,14 +8,14 @@ pub enum Sound {
 }
 
 impl Sound {
-    pub fn play(&self) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn play(&self) -> anyhow::Result<()> {
         match self {
             Sound::OrderFilled => self.play_frequencies(&[523.25, 659.25]),
             Sound::Alert => self.play_frequencies(&[523.25]),
         }
     }
 
-    fn play_frequencies(&self, frequencies: &[f32]) -> Result<(), Box<dyn std::error::Error>> {
+    fn play_frequencies(&self, frequencies: &[f32]) -> anyhow::Result<()> {
         let (_stream, stream_handle) = OutputStream::try_default()?;
         let sink = Sink::try_new(&stream_handle)?;
 
