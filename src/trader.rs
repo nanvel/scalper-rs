@@ -8,7 +8,6 @@ pub struct Trader {
     size_multiplier_options: [usize; 4],
     size_multiplier_index: usize,
     pub size_quote: Decimal,
-    size_base: Option<Decimal>,
     pub bid: Option<Decimal>,
     pub ask: Option<Decimal>,
     online: bool,
@@ -29,7 +28,6 @@ impl Trader {
             size_multiplier_options,
             size_multiplier_index: 0,
             size_quote,
-            size_base: None,
             bid: None,
             ask: None,
             online: false,
@@ -37,29 +35,18 @@ impl Trader {
         }
     }
 
-    fn get_single_size(&mut self) -> Option<Decimal> {
-        if let Some(size_base) = self.size_base {
-            return Some(size_base);
-        }
-
-        if let Some(bid) = self.bid {
-            let single_size = self.symbol.tune_quantity(self.size_quote / bid, bid);
-            self.size_base = Some(single_size);
-            Some(single_size)
-        } else {
-            None
-        }
+    /// One lot in base currency, worth about `size_quote` at the current bid.
+    fn single_size(&self) -> Option<Decimal> {
+        let bid = self.bid?;
+        Some(self.symbol.tune_quantity(self.size_quote / bid, bid))
     }
 
-    fn get_work_size(&mut self) -> Option<Decimal> {
-        if let Some(size) = self.get_single_size() {
-            Some(size * Decimal::from(self.get_size_multiplier()))
-        } else {
-            None
-        }
+    fn get_work_size(&self) -> Option<Decimal> {
+        self.single_size()
+            .map(|size| size * Decimal::from(self.get_size_multiplier()))
     }
 
-    pub fn market_buy(&mut self) -> Option<NewOrder> {
+    pub fn market_buy(&self) -> Option<NewOrder> {
         if !self.online {
             return None;
         }
@@ -76,7 +63,7 @@ impl Trader {
         }
     }
 
-    pub fn market_sell(&mut self) -> Option<NewOrder> {
+    pub fn market_sell(&self) -> Option<NewOrder> {
         if !self.online {
             return None;
         }
@@ -93,7 +80,7 @@ impl Trader {
         }
     }
 
-    pub fn limit(&mut self, price: Decimal) -> Option<NewOrder> {
+    pub fn limit(&self, price: Decimal) -> Option<NewOrder> {
         if !self.online {
             return None;
         }
@@ -118,7 +105,7 @@ impl Trader {
         }
     }
 
-    pub fn stop(&mut self, price: Decimal) -> Option<NewOrder> {
+    pub fn stop(&self, price: Decimal) -> Option<NewOrder> {
         if !self.online {
             return None;
         }
@@ -236,13 +223,13 @@ impl Trader {
     }
 
     pub fn get_lots(&self) -> f64 {
-        if let Some(single_size) = self.size_base {
-            (self.orders.base_balance() / single_size)
+        match self.single_size() {
+            Some(single_size) if !single_size.is_zero() => (self.orders.base_balance()
+                / single_size)
                 .round()
                 .to_f64()
-                .unwrap()
-        } else {
-            0_f64
+                .unwrap_or(0.0),
+            _ => 0.0,
         }
     }
 
@@ -359,5 +346,21 @@ mod tests {
         t.sl_pnl = Some(dec("-1"));
         t.set_market(Some(dec("98")), Some(dec("99")), true);
         assert!(t.sl_breached());
+    }
+
+    #[test]
+    fn lot_size_follows_price() {
+        let mut t = trader_with(&[]);
+        assert_eq!(t.market_buy().unwrap().quantity, dec("1"));
+        t.set_market(Some(dec("200")), Some(dec("201")), true);
+        assert_eq!(t.market_buy().unwrap().quantity, dec("0.5"));
+    }
+
+    #[test]
+    fn get_lots_uses_current_price() {
+        let mut t = trader_with(&[(OrderSide::Buy, "1")]);
+        assert_eq!(t.get_lots(), 1.0);
+        t.set_market(Some(dec("200")), Some(dec("201")), true);
+        assert_eq!(t.get_lots(), 2.0);
     }
 }
