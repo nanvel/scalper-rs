@@ -45,7 +45,9 @@ pub async fn start_orders_stream(
                                 {
                                     if let Some(sym) = &er.symbol {
                                         if sym.eq_ignore_ascii_case(&symbol) {
-                                            process_filled_order(&er, &orders_sender)
+                                            if let Some(order) = parse_execution_report(&er) {
+                                                orders_sender.send(order).ok();
+                                            }
                                         }
                                     }
                                 }
@@ -83,37 +85,43 @@ pub async fn start_orders_stream(
     }
 }
 
-fn process_filled_order(er: &ExecutionReport, orders_sender: &Sender<Order>) {
-    if let Some(t) = &er.order_type {
-        if let Some(s) = &er.current_order_status {
-            if t.eq("STOP_MARKET") && s.eq("EXPIRED") {
-                // STOP_MARKET -> MARKET
-                return;
-            }
-        }
+/// Converts an ORDER_TRADE_UPDATE payload into an `Order`.
+/// Returns `None` for messages the app does not handle (unknown types or sides,
+/// missing fields, expired STOP_MARKET orders that turned into MARKET orders).
+pub fn parse_execution_report(er: &ExecutionReport) -> Option<Order> {
+    let order_type_str = er.order_type.as_deref()?;
+    let status_str = er.current_order_status.as_deref()?;
+
+    if order_type_str == "STOP_MARKET" && status_str == "EXPIRED" {
+        // STOP_MARKET -> MARKET
+        return None;
     }
 
-    let order_side = match &er.side {
-        Some(s) if s.eq("BUY") => OrderSide::Buy,
-        Some(s) if s.eq("SELL") => OrderSide::Sell,
-        _ => panic!("Invalid order side"),
+    let order_side = match er.side.as_deref()? {
+        "BUY" => OrderSide::Buy,
+        "SELL" => OrderSide::Sell,
+        _ => return None,
     };
 
-    let order_type = match &er.order_type {
-        Some(t) if t.eq("MARKET") => OrderType::Market,
-        Some(t) if t.eq("LIMIT") => OrderType::Limit,
-        Some(t) if t.eq("STOP_MARKET") => OrderType::Stop,
-        _ => panic!("Invalid order type"),
+    let order_type = match order_type_str {
+        "MARKET" => OrderType::Market,
+        "LIMIT" => OrderType::Limit,
+        "STOP_MARKET" => OrderType::Stop,
+        _ => return None,
     };
 
-    let order_status = parse_order_status(er.current_order_status.as_deref().unwrap_or(""));
+    let order_status = parse_order_status(status_str);
+    let orig_qty = er.orig_qty?;
+    let executed_qty = er.accumulated_executed_qty?;
+    let avg_price = er.avg_price?;
+    let trade_time = er.trade_time?;
 
     let price = match order_status {
-        OrderStatus::Filled => er.avg_price.unwrap(),
+        OrderStatus::Filled => avg_price,
         OrderStatus::Pending | OrderStatus::Canceled => match order_type {
-            OrderType::Stop => er.stop_price.unwrap(),
-            OrderType::Limit => er.price.unwrap(),
-            OrderType::Market => Decimal::from(0),
+            OrderType::Stop => er.stop_price?,
+            OrderType::Limit => er.price?,
+            OrderType::Market => Decimal::ZERO,
         },
     };
 
@@ -121,28 +129,26 @@ fn process_filled_order(er: &ExecutionReport, orders_sender: &Sender<Order>) {
         OrderType::Limit => Decimal::from_str("0.0002").unwrap(),
         _ => Decimal::from_str("0.0005").unwrap(),
     };
-    let commission = er.accumulated_executed_qty.unwrap() * er.avg_price.unwrap() * rate;
+    let commission = executed_qty * avg_price * rate;
 
-    let order_id = match er.algo_order_id {
+    let id = match er.algo_order_id {
         Some(id) => format!("algo-{}", id),
-        None => er.order_id.unwrap_or_default().to_string(),
+        None => er.order_id?.to_string(),
     };
 
-    orders_sender
-        .send(Order::new(
-            order_id,
-            order_type,
-            order_side,
-            order_status,
-            er.orig_qty.unwrap(),
-            er.accumulated_executed_qty.unwrap(),
-            price,
-            er.avg_price.unwrap(),
-            commission,
-            Timestamp::from_milliseconds(er.trade_time.unwrap()),
-            true,
-        ))
-        .ok();
+    Some(Order {
+        id,
+        order_type,
+        order_side,
+        order_status,
+        quantity: orig_qty,
+        executed_quantity: executed_qty,
+        price,
+        average_price: avg_price,
+        commission,
+        timestamp: Timestamp::from_milliseconds(trade_time),
+        is_update: true,
+    })
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -171,4 +177,68 @@ pub struct ExecutionReport {
     pub stop_price: Option<Decimal>,
     #[serde(rename = "si")]
     pub algo_order_id: Option<u64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn report(v: Value) -> ExecutionReport {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn base() -> Value {
+        json!({"s":"BTCUSDT","o":"MARKET","X":"FILLED","S":"BUY","q":"0.01","z":"0.01","ap":"50000","i":123,"T":1})
+    }
+
+    fn with(key: &str, val: Value) -> Value {
+        let mut v = base();
+        v[key] = val;
+        v
+    }
+
+    #[test]
+    fn parses_filled_market_order() {
+        let o = parse_execution_report(&report(base())).unwrap();
+        assert_eq!(o.id, "123");
+        assert_eq!(o.order_status, OrderStatus::Filled);
+        assert_eq!(o.executed_quantity, Decimal::from_str("0.01").unwrap());
+        assert_eq!(o.average_price, Decimal::from(50000));
+        assert!(o.is_update);
+    }
+
+    #[test]
+    fn unknown_order_type_is_ignored() {
+        assert!(parse_execution_report(&report(with("o", json!("TAKE_PROFIT_MARKET")))).is_none());
+    }
+
+    #[test]
+    fn unknown_side_is_ignored() {
+        assert!(parse_execution_report(&report(with("S", json!("X")))).is_none());
+    }
+
+    #[test]
+    fn missing_avg_price_is_ignored() {
+        let mut v = base();
+        v.as_object_mut().unwrap().remove("ap");
+        assert!(parse_execution_report(&report(v)).is_none());
+    }
+
+    #[test]
+    fn canceled_limit_order_maps_to_canceled() {
+        let mut v = base();
+        v["o"] = json!("LIMIT");
+        v["X"] = json!("CANCELED");
+        v["p"] = json!("49000");
+        let o = parse_execution_report(&report(v)).unwrap();
+        assert_eq!(o.order_status, OrderStatus::Canceled);
+        assert_eq!(o.price, Decimal::from(49000));
+    }
+
+    #[test]
+    fn algo_order_id_is_prefixed() {
+        let o = parse_execution_report(&report(with("si", json!(55)))).unwrap();
+        assert_eq!(o.id, "algo-55");
+    }
 }

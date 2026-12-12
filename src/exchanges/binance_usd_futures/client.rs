@@ -21,6 +21,41 @@ pub fn parse_order_status(s: &str) -> OrderStatus {
     }
 }
 
+/// Request parameters for a MARKET or LIMIT order. STOP orders go through the algo endpoint.
+fn order_params(symbol: &str, order: &NewOrder) -> Result<Vec<(&'static str, String)>> {
+    let order_side = match order.order_side {
+        OrderSide::Buy => "BUY",
+        OrderSide::Sell => "SELL",
+    };
+    let order_type = match order.order_type {
+        OrderType::Market => "MARKET",
+        OrderType::Limit => "LIMIT",
+        OrderType::Stop => {
+            return Err(BinanceError::InvalidParameter(
+                "Use place_stop_order for STOP orders".to_string(),
+            ));
+        }
+    };
+
+    let mut params = vec![
+        ("symbol", symbol.to_string()),
+        ("side", order_side.to_string()),
+        ("type", order_type.to_string()),
+        ("quantity", order.quantity.to_string()),
+        ("newOrderRespType", "RESULT".to_string()),
+    ];
+
+    if order.order_type == OrderType::Limit {
+        let price = order.price.ok_or_else(|| {
+            BinanceError::InvalidParameter("Limit order requires a price".to_string())
+        })?;
+        params.push(("price", price.to_string()));
+        params.push(("timeInForce", "GTC".to_string()));
+    }
+
+    Ok(params)
+}
+
 pub struct BinanceClient {
     client: Client,
     symbol: String,
@@ -388,29 +423,7 @@ impl BinanceClient {
     }
 
     pub async fn place_order(&self, order: NewOrder) -> Result<Order> {
-        let order_side = match order.order_side {
-            OrderSide::Buy => "BUY",
-            OrderSide::Sell => "SELL",
-        };
-        let order_type = match order.order_type {
-            OrderType::Market => "MARKET",
-            OrderType::Limit => "LIMIT",
-            OrderType::Stop => panic!("Use AlgoOrder for STOP orders!"),
-        };
-
-        let mut params = vec![
-            ("symbol", self.symbol.clone()),
-            ("side", order_side.to_string()),
-            ("type", order_type.to_string()),
-            ("quantity", order.quantity.to_string()),
-            ("newOrderRespType", "RESULT".to_string()),
-        ];
-
-        if order.order_type == OrderType::Limit {
-            params.push(("price", order.price.unwrap().to_string()));
-            params.push(("timeInForce", "GTC".to_string()));
-        }
-
+        let params = order_params(&self.symbol, &order)?;
         let resp: BinanceOrder = self.post_signed("/fapi/v1/order", params).await?;
 
         let order_status = parse_order_status(&resp.status);
@@ -447,7 +460,11 @@ impl BinanceClient {
         let order_type = match resp.order_type.as_str() {
             "MARKET" => OrderType::Market,
             "LIMIT" => OrderType::Limit,
-            "STOP_MARKET" => panic!("Use AlgoOrder for STOP orders!"),
+            "STOP_MARKET" => {
+                return Err(BinanceError::InvalidParameter(
+                    "Use cancel_stop_order for STOP_MARKET orders".to_string(),
+                ));
+            }
             _ => return Err(BinanceError::ParseError("Unknown order type".to_string())),
         };
 
@@ -482,13 +499,17 @@ impl BinanceClient {
             OrderSide::Sell => "SELL",
         };
 
+        let trigger_price = order.price.ok_or_else(|| {
+            BinanceError::InvalidParameter("Stop order requires a trigger price".to_string())
+        })?;
+
         let params = vec![
             ("algoType", "CONDITIONAL".to_string()),
             ("symbol", self.symbol.clone()),
             ("side", order_side.to_string()),
             ("type", "STOP_MARKET".to_string()),
             ("quantity", order.quantity.to_string()),
-            ("triggerPrice", order.price.unwrap().to_string()),
+            ("triggerPrice", trigger_price.to_string()),
         ];
 
         let resp: BinanceStopOrder = self.post_signed("/fapi/v1/algoOrder", params).await?;
@@ -500,7 +521,7 @@ impl BinanceClient {
             order_status: OrderStatus::Pending,
             quantity: order.quantity,
             executed_quantity: Decimal::ZERO,
-            price: order.price.unwrap(),
+            price: trigger_price,
             average_price: Decimal::ZERO,
             commission: Decimal::ZERO,
             timestamp: Timestamp::from_milliseconds(resp.update_time),
@@ -683,5 +704,45 @@ mod tests {
         assert_eq!(parse_order_status("CANCELED"), OrderStatus::Canceled);
         assert_eq!(parse_order_status("EXPIRED"), OrderStatus::Canceled);
         assert_eq!(parse_order_status("REJECTED"), OrderStatus::Canceled);
+    }
+
+    fn new_order(order_type: OrderType, price: Option<&str>) -> NewOrder {
+        NewOrder {
+            order_type,
+            order_side: OrderSide::Buy,
+            quantity: Decimal::from_str("0.01").unwrap(),
+            price: price.map(|p| Decimal::from_str(p).unwrap()),
+        }
+    }
+
+    fn get<'a>(params: &'a [(&'static str, String)], key: &str) -> Option<&'a str> {
+        params.iter().find(|(k, _)| *k == key).map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn limit_order_params_include_price_and_gtc() {
+        let params = order_params("BTCUSDT", &new_order(OrderType::Limit, Some("50000"))).unwrap();
+        assert_eq!(get(&params, "symbol"), Some("BTCUSDT"));
+        assert_eq!(get(&params, "side"), Some("BUY"));
+        assert_eq!(get(&params, "type"), Some("LIMIT"));
+        assert_eq!(get(&params, "quantity"), Some("0.01"));
+        assert_eq!(get(&params, "price"), Some("50000"));
+        assert_eq!(get(&params, "timeInForce"), Some("GTC"));
+    }
+
+    #[test]
+    fn stop_order_params_are_rejected() {
+        assert!(matches!(
+            order_params("BTCUSDT", &new_order(OrderType::Stop, Some("1"))),
+            Err(BinanceError::InvalidParameter(_))
+        ));
+    }
+
+    #[test]
+    fn limit_without_price_is_rejected() {
+        assert!(matches!(
+            order_params("BTCUSDT", &new_order(OrderType::Limit, None)),
+            Err(BinanceError::InvalidParameter(_))
+        ));
     }
 }
