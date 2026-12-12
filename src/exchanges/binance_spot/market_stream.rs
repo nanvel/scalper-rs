@@ -18,7 +18,8 @@ pub async fn start_market_stream(
     shared_order_flow_state: SharedOrderFlowState,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let ws_url = format!(
-        "wss://stream.binance.com:9443/stream?streams={}@kline_1m/{}@depth@100ms/{}@aggTrade",
+        "{}/stream?streams={}@kline_1m/{}@depth@100ms/{}@aggTrade",
+        client.venue().ws_url(),
         symbol.to_lowercase(),
         symbol.to_lowercase(),
         symbol.to_lowercase(),

@@ -9,10 +9,11 @@ use serde::de::DeserializeOwned;
 use std::str::FromStr;
 use tokio::runtime::Runtime;
 
-const BASE_URL: &str = "https://api.binance.com";
+use super::venue::SpotVenue;
 
 pub struct BinanceClient {
     client: Client,
+    venue: SpotVenue,
     symbol: String,
     access_key: Option<String>,
     secret_key: Option<String>,
@@ -20,15 +21,26 @@ pub struct BinanceClient {
 }
 
 // https://developers.binance.com/docs/binance-spot-api-docs/rest-api/general-endpoints#exchange-information
+// https://docs.binance.us/#exchange-information
 impl BinanceClient {
-    pub fn new(symbol: String, access_key: Option<String>, secret_key: Option<String>) -> Self {
+    pub fn new(
+        venue: SpotVenue,
+        symbol: String,
+        access_key: Option<String>,
+        secret_key: Option<String>,
+    ) -> Self {
         Self {
             client: Client::builder().user_agent(USER_AGENT).build().unwrap(),
+            venue,
             symbol,
             access_key,
             secret_key,
             runtime: Runtime::new().expect("Failed to create BinanceClient Tokio runtime"),
         }
+    }
+
+    pub fn venue(&self) -> SpotVenue {
+        self.venue
     }
 
     pub fn has_auth(&self) -> bool {
@@ -63,7 +75,7 @@ impl BinanceClient {
         endpoint: &str,
         params: Option<&[(&str, &str)]>,
     ) -> Result<T> {
-        let mut url = format!("{}{}", BASE_URL, endpoint);
+        let mut url = format!("{}{}", self.venue.rest_url(), endpoint);
 
         if let Some(params) = params {
             let query = params
@@ -100,7 +112,7 @@ impl BinanceClient {
             all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
 
         let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", BASE_URL, endpoint, query);
+        let url = format!("{}{}?{}", self.venue.rest_url(), endpoint, query);
 
         let response = self
             .client
@@ -134,7 +146,7 @@ impl BinanceClient {
             all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
 
         let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", BASE_URL, endpoint, query);
+        let url = format!("{}{}?{}", self.venue.rest_url(), endpoint, query);
 
         let response = self
             .client
@@ -168,7 +180,7 @@ impl BinanceClient {
             all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
 
         let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", BASE_URL, endpoint, query);
+        let url = format!("{}{}?{}", self.venue.rest_url(), endpoint, query);
 
         let response = self
             .client
@@ -202,7 +214,7 @@ impl BinanceClient {
             all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
 
         let query = build_signed_query(&params_ref, secret_key);
-        let url = format!("{}{}?{}", BASE_URL, endpoint, query);
+        let url = format!("{}{}?{}", self.venue.rest_url(), endpoint, query);
 
         let response = self
             .client
@@ -220,7 +232,7 @@ impl BinanceClient {
             .as_ref()
             .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
 
-        let url = format!("{}{}", BASE_URL, endpoint);
+        let url = format!("{}{}", self.venue.rest_url(), endpoint);
 
         let response = self
             .client
@@ -238,7 +250,7 @@ impl BinanceClient {
             .as_ref()
             .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
 
-        let url = format!("{}{}", BASE_URL, endpoint);
+        let url = format!("{}{}", self.venue.rest_url(), endpoint);
 
         let response = self
             .client
@@ -259,29 +271,7 @@ impl BinanceClient {
             .await?;
         for sym in exchange_info.symbols {
             if sym.symbol.eq_ignore_ascii_case(&self.symbol) {
-                let mut t_s = Decimal::ZERO;
-                let mut s_s = Decimal::ZERO;
-                let mut m_n = Decimal::ZERO;
-                for filter in sym.filters {
-                    match filter {
-                        Filter::PriceFilter { tick_size } => {
-                            t_s = tick_size.parse().unwrap();
-                        }
-                        Filter::MinNotional { notional } => {
-                            m_n = notional.parse().unwrap();
-                        }
-                        Filter::LotSize { step_size } => {
-                            s_s = step_size.parse().unwrap();
-                        }
-                        _ => {}
-                    }
-                }
-                return Ok(Symbol {
-                    slug: self.symbol.clone(),
-                    tick_size: t_s,
-                    step_size: s_s,
-                    min_notional: m_n,
-                });
+                return Ok(symbol_from_info(&self.symbol, sym));
             }
         }
         Err(BinanceError::ParseError("Symbol not found".to_string()))
@@ -332,6 +322,31 @@ impl BinanceClient {
     }
 }
 
+/// Builds a `Symbol` from exchange info. Unparsable or missing filters stay zero.
+fn symbol_from_info(slug: &str, info: SymbolInfo) -> Symbol {
+    let mut symbol = Symbol {
+        slug: slug.to_string(),
+        tick_size: Decimal::ZERO,
+        step_size: Decimal::ZERO,
+        min_notional: Decimal::ZERO,
+    };
+    for filter in info.filters {
+        match filter {
+            Filter::PriceFilter { tick_size } => {
+                symbol.tick_size = tick_size.parse().unwrap_or_default();
+            }
+            Filter::MinNotional { min_notional } => {
+                symbol.min_notional = min_notional.parse().unwrap_or_default();
+            }
+            Filter::LotSize { step_size } => {
+                symbol.step_size = step_size.parse().unwrap_or_default();
+            }
+            Filter::Other => {}
+        }
+    }
+    symbol
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiError {
     pub code: i32,
@@ -358,10 +373,10 @@ pub enum Filter {
         #[serde(rename = "tickSize")]
         tick_size: String,
     },
-    #[serde(rename = "MIN_NOTIONAL")]
+    #[serde(rename = "NOTIONAL", alias = "MIN_NOTIONAL")]
     MinNotional {
-        #[serde(rename = "notional")]
-        notional: String,
+        #[serde(rename = "minNotional")]
+        min_notional: String,
     },
     #[serde(rename = "LOT_SIZE")]
     LotSize {
@@ -378,4 +393,46 @@ pub struct DepthSnapshot {
     pub last_update_id: u64,
     pub bids: Vec<[String; 2]>,
     pub asks: Vec<[String; 2]>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exchanges::binance_spot::venue::SpotVenue;
+
+    fn info(filter_type: &str) -> SymbolInfo {
+        serde_json::from_value(serde_json::json!({
+            "symbol": "BTCUSDT",
+            "filters": [
+                {"filterType": "PRICE_FILTER", "tickSize": "0.01"},
+                {"filterType": "LOT_SIZE", "stepSize": "0.00001"},
+                {"filterType": filter_type, "minNotional": "5.00"}
+            ]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn parses_notional_filter() {
+        let s = symbol_from_info("BTCUSDT", info("NOTIONAL"));
+        assert_eq!(s.min_notional, Decimal::from(5));
+        assert_eq!(s.tick_size, Decimal::from_str("0.01").unwrap());
+        assert_eq!(s.step_size, Decimal::from_str("0.00001").unwrap());
+    }
+
+    #[test]
+    fn parses_min_notional_filter() {
+        let s = symbol_from_info("BTCUSDT", info("MIN_NOTIONAL"));
+        assert_eq!(s.min_notional, Decimal::from(5));
+    }
+
+    #[test]
+    fn venue_urls() {
+        assert_eq!(SpotVenue::Global.name(), "Binance Spot");
+        assert_eq!(SpotVenue::Us.name(), "Binance.US Spot");
+        assert_eq!(SpotVenue::Global.rest_url(), "https://api.binance.com");
+        assert_eq!(SpotVenue::Us.rest_url(), "https://api.binance.us");
+        assert_eq!(SpotVenue::Global.ws_url(), "wss://stream.binance.com:9443");
+        assert_eq!(SpotVenue::Us.ws_url(), "wss://stream.binance.us:9443");
+    }
 }

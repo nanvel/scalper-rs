@@ -1,7 +1,6 @@
 use super::base::errors::ExchangeError;
 use super::base::exchange::Exchange;
-use super::binance_spot::BinanceSpotExchange;
-use super::binance_us_spot::BinanceUSSpotExchange;
+use super::binance_spot::{BinanceSpotExchange, SpotVenue};
 use super::binance_usd_futures::BinanceUSDFuturesExchange;
 use super::gateio_usd_futures::GateioUSDFuturesExchange;
 use crate::models::Config;
@@ -29,6 +28,7 @@ impl ExchangeFactory {
                 config.binance_secret_key.clone(),
             ))),
             "binance_spot" => Ok(Box::new(BinanceSpotExchange::new(
+                SpotVenue::Global,
                 symbol,
                 candles_limit,
                 orders_sender,
@@ -36,7 +36,8 @@ impl ExchangeFactory {
                 config.binance_access_key.clone(),
                 config.binance_secret_key.clone(),
             ))),
-            "binance_us_spot" => Ok(Box::new(BinanceUSSpotExchange::new(
+            "binance_us_spot" => Ok(Box::new(BinanceSpotExchange::new(
+                SpotVenue::Us,
                 symbol,
                 candles_limit,
                 orders_sender,

@@ -1,4 +1,5 @@
 use super::client::BinanceClient;
+use super::venue::SpotVenue;
 use super::market_stream::start_market_stream;
 use crate::exchanges::base::exchange::Exchange;
 use crate::models::{
@@ -163,6 +164,7 @@ impl Exchange for BinanceSpotExchange {
 
 impl BinanceSpotExchange {
     pub fn new(
+        venue: SpotVenue,
         symbol: String,
         candles_limit: usize,
         orders_sender: Sender<Order>,
@@ -171,13 +173,14 @@ impl BinanceSpotExchange {
         secret_key: Option<String>,
     ) -> Self {
         let client = Arc::new(BinanceClient::new(
+            venue,
             symbol.clone(),
             access_key.clone(),
             secret_key.clone(),
         ));
 
         Self {
-            name: "Binance Spot",
+            name: venue.name(),
             symbol,
             candles_limit,
             logs_sender,
