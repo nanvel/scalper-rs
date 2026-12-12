@@ -4,6 +4,7 @@ use super::open_interest_stream::start_open_interest_stream;
 use super::orders_stream::start_orders_stream;
 use crate::exchanges::base::exchange::Exchange;
 use crate::exchanges::base::pending::PendingTasks;
+use crate::utils::retry::run_forever;
 use crate::models::{
     CandlesState, Interval, Log, LogLevel, NewOrder, OpenInterestState, Order, OrderBookState,
     OrderFlowState, OrderType, SharedCandlesState, SharedState, Symbol,
@@ -85,38 +86,26 @@ impl Exchange for BinanceUSDFuturesExchange {
 
             rt.block_on(async move {
                 tokio::select! {
-                    res = start_market_stream(
+                    _ = run_forever("MARKET", &logs_sender_clone, || start_market_stream(
                         &client_clone,
                         &symbol_clone,
                         500,
-                        candles_clone,
-                        order_book_clone,
-                        order_flow_clone,
-                    ) => {
-                        if let Err(e) = res {
-                            logs_sender_clone.send(Log::new(LogLevel::Error("CONN".to_string()), format!("{:?}", e), None)).ok();
-                        }
-                    }
+                        candles_clone.clone(),
+                        order_book_clone.clone(),
+                        order_flow_clone.clone(),
+                    )) => {}
 
-                    res = start_open_interest_stream(
+                    _ = run_forever("OI", &logs_sender_clone, || start_open_interest_stream(
                         &client_clone,
-                        open_interest_clone,
-                    ) => {
-                        if let Err(e) = res {
-                            logs_sender_clone.send(Log::new(LogLevel::Error("CONN".to_string()), format!("{:?}", e), None)).ok();
-                        }
-                    }
+                        open_interest_clone.clone(),
+                    )) => {}
 
-                    res = start_orders_stream(
+                    _ = run_forever("ORDERS", &logs_sender_clone, || start_orders_stream(
                         &client_clone,
                         &symbol_clone,
                         &logs_sender_clone,
-                        orders_sender_clone,
-                    ) => {
-                        if let Err(e) = res {
-                            logs_sender_clone.send(Log::new(LogLevel::Error("CONN".to_string()), format!("{:?}", e), None)).ok();
-                        }
-                    }
+                        orders_sender_clone.clone(),
+                    )) => {}
 
                     _ = keep_listen_key_alive(&client_clone, &logs_sender_clone) => {}
 

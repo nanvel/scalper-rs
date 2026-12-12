@@ -2,6 +2,7 @@ use super::client::BinanceClient;
 use super::venue::SpotVenue;
 use super::market_stream::start_market_stream;
 use crate::exchanges::base::exchange::Exchange;
+use crate::utils::retry::run_forever;
 use crate::models::{
     CandlesState, Interval, Log, LogLevel, NewOrder, OpenInterestState, Order, OrderBookState,
     OrderFlowState, SharedCandlesState, SharedState, Symbol,
@@ -66,23 +67,14 @@ impl Exchange for BinanceSpotExchange {
 
             rt.block_on(async move {
                 tokio::select! {
-                    res = start_market_stream(
+                    _ = run_forever("MARKET", &logs_sender_clone, || start_market_stream(
                         &client_clone,
                         &symbol_clone,
                         500,
-                        candles_clone,
-                        order_book_clone,
-                        order_flow_clone,
-                    ) => {
-                        if let Err(e) = res {
-                            logs_sender_clone.send(
-                                Log::new(
-                                    LogLevel::Error("CONN".to_string()),
-                                    format!("{:?}", e),
-                                    None,
-                                )).ok();
-                        }
-                    }
+                        candles_clone.clone(),
+                        order_book_clone.clone(),
+                        order_flow_clone.clone(),
+                    )) => {}
 
                     _ = shutdown_rx => {
                         logs_sender_clone.send(

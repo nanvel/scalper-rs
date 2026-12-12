@@ -2,6 +2,7 @@ use super::client::GateioClient;
 use super::market_stream::start_market_stream;
 use super::open_interest_stream::start_open_interest_stream;
 use crate::exchanges::base::exchange::Exchange;
+use crate::utils::retry::run_forever;
 use crate::models::{
     CandlesState, Interval, Log, LogLevel, NewOrder, OpenInterestState, Order, OrderBookState,
     OrderFlowState, SharedCandlesState, SharedState, Symbol,
@@ -72,30 +73,22 @@ impl Exchange for GateioUSDFuturesExchange {
 
             rt.block_on(async move {
                 tokio::select! {
-                    res = start_market_stream(
+                    _ = run_forever("MARKET", &logs_sender_clone, || start_market_stream(
                         &client_clone,
                         &contract_clone,
                         &settle_clone,
                         100,
-                        candles_clone,
-                        order_book_clone,
-                        order_flow_clone,
-                    ) => {
-                        if let Err(e) = res {
-                            logs_sender_clone.send(Log::new(LogLevel::Error("CONN".to_string()), format!("{:?}", e), None)).ok();
-                        }
-                    }
+                        candles_clone.clone(),
+                        order_book_clone.clone(),
+                        order_flow_clone.clone(),
+                    )) => {}
 
-                    res = start_open_interest_stream(
+                    _ = run_forever("OI", &logs_sender_clone, || start_open_interest_stream(
                         &client_clone,
                         &contract_clone,
                         &settle_clone,
-                        open_interest_clone,
-                    ) => {
-                        if let Err(e) = res {
-                            logs_sender_clone.send(Log::new(LogLevel::Error("CONN".to_string()), format!("{:?}", e), None)).ok();
-                        }
-                    }
+                        open_interest_clone.clone(),
+                    )) => {}
 
                     _ = shutdown_rx => {
                         logs_sender_clone.send(Log::new(LogLevel::Info, "Shutting down market stream listener".to_string(), None)).ok();

@@ -1,3 +1,4 @@
+use crate::exchanges::base::streams::mark_offline;
 use super::client::BinanceClient;
 use crate::models::{
     Candle, CandlesState, Interval, SharedCandlesState, SharedOrderBookState, SharedOrderFlowState,
@@ -121,22 +122,24 @@ pub async fn start_market_stream(
                     }
                 }
             }
-            Ok(Message::Close(_)) => {
-                let mut buffer = shared_candles_state.write().unwrap();
-                buffer.online = false;
-                println!("WebSocket closed");
-                break;
-            }
+            Ok(Message::Close(_)) => break,
             Err(e) => {
-                let mut buffer = shared_candles_state.write().unwrap();
-                buffer.online = false;
-                eprintln!("Error: {}", e);
-                break;
+                mark_offline(
+                    &shared_candles_state,
+                    &shared_dom_state,
+                    &shared_order_flow_state,
+                );
+                return Err(e.into());
             }
             _ => {}
         }
     }
 
+    mark_offline(
+        &shared_candles_state,
+        &shared_dom_state,
+        &shared_order_flow_state,
+    );
     Ok(())
 }
 

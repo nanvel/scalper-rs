@@ -1,4 +1,5 @@
 use super::client::{BinanceClient, parse_order_status};
+use crate::exchanges::binance_base::errors::BinanceError;
 use crate::models::{Log, LogLevel, Order, OrderSide, OrderStatus, OrderType, Timestamp};
 use futures_util::stream::StreamExt;
 use rust_decimal::Decimal;
@@ -22,67 +23,55 @@ pub async fn start_orders_stream(
         }
     }
 
-    loop {
-        match client.create_listen_key().await {
-            Ok(listen_key) => {
-                let ws_url = format!("wss://fstream.binance.com/ws/{}", listen_key);
-                let (ws_stream, _) = connect_async(ws_url).await?;
-                let (_write, mut read) = ws_stream.split();
-
-                while let Some(msg) = read.next().await {
-                    match msg {
-                        Ok(Message::Text(text)) => {
-                            if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                                let event = value.get("e").and_then(|v| v.as_str());
-                                if event != Some("ORDER_TRADE_UPDATE") {
-                                    continue;
-                                }
-
-                                let candidate =
-                                    value.get("o").cloned().unwrap_or_else(|| value.clone());
-
-                                if let Ok(er) = serde_json::from_value::<ExecutionReport>(candidate)
-                                {
-                                    if let Some(sym) = &er.symbol {
-                                        if sym.eq_ignore_ascii_case(&symbol) {
-                                            if let Some(order) = parse_execution_report(&er) {
-                                                orders_sender.send(order).ok();
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Ok(Message::Close(_frame)) => {
-                            sleep(Duration::from_secs(1)).await;
-                            break;
-                        }
-                        Err(e) => {
-                            logs_sender.send(Log::new(
-                                LogLevel::Warning("STREAM".to_string(), None),
-                                format!("{:?}", e),
-                                None,
-                            ))?;
-                            sleep(Duration::from_secs(5)).await;
-                            break;
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            Err(er) => {
-                logs_sender.send(Log::new(
+    let listen_key = match client.create_listen_key().await {
+        Ok(listen_key) => listen_key,
+        Err(e @ BinanceError::ApiError { .. }) => {
+            // Bad or revoked keys: report once and don't hammer the auth endpoint.
+            logs_sender
+                .send(Log::new(
                     LogLevel::Error("AUTH".to_string()),
-                    format!("{:?}", er),
+                    format!("{}", e),
                     None,
-                ))?;
-
-                loop {
-                    sleep(Duration::from_mins(5)).await;
-                }
+                ))
+                .ok();
+            loop {
+                sleep(Duration::from_mins(5)).await;
             }
         }
+        Err(e) => return Err(e.into()),
+    };
+
+    let ws_url = format!("wss://fstream.binance.com/ws/{}", listen_key);
+    let (ws_stream, _) = connect_async(ws_url).await?;
+    let (_write, mut read) = ws_stream.split();
+
+    while let Some(msg) = read.next().await {
+        match msg {
+            Ok(Message::Text(text)) => {
+                let Ok(value) = serde_json::from_str::<Value>(&text) else {
+                    continue;
+                };
+                if value.get("e").and_then(|v| v.as_str()) != Some("ORDER_TRADE_UPDATE") {
+                    continue;
+                }
+
+                let candidate = value.get("o").cloned().unwrap_or_else(|| value.clone());
+
+                if let Ok(er) = serde_json::from_value::<ExecutionReport>(candidate)
+                    && let Some(sym) = &er.symbol
+                    && sym.eq_ignore_ascii_case(symbol)
+                    && let Some(order) = parse_execution_report(&er)
+                {
+                    orders_sender.send(order).ok();
+                }
+            }
+            Ok(Message::Close(_)) => return Ok(()),
+            Err(e) => return Err(e.into()),
+            _ => {}
+        }
     }
+
+    Ok(())
 }
 
 /// Converts an ORDER_TRADE_UPDATE payload into an `Order`.
