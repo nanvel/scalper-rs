@@ -19,7 +19,7 @@ Arguments:
   <SYMBOL>  
 
 Options:
-      --exchange <EXCHANGE>  
+      --exchange <EXCHANGE>  [possible values: binance_usd_futures, binance_spot, binance_us_spot]
       --theme <THEME> (dark, light, auto: light 06:00-20:00 local time, re-checked every minute)       
       --lot-size <LOT_SIZE> (lot size in quote)
       --sl-pnl <SL_PNL> (optional, stop-loss PnL, see below)
@@ -30,11 +30,13 @@ orders and sends a reduce-only market order that flattens the position. It fires
 skipped while market data is offline (it is evaluated again on fresh prices once the connection is back).
 While market data is offline, orders that open or increase a position are refused; flattening (`0`) still works.
 
-Available exchanges (`src::exchanges::factory`):
+Available exchanges (`--exchange` or `exchange` in the config; see `ExchangeKind` in `src/exchanges/factory.rs`):
 
 - `binance_usd_futures` (default, trading is supported)
 - `binance_spot`
 - `binance_us_spot` (available for US IPs)
+
+An unknown name stops the app at startup with the list of valid ones.
 
 Need another exchange? Ask a coding agent (e.g. Claude Code) to add it: point it at `src/exchanges/README.md`,
 which describes the `Exchange` trait to implement, and use the Binance exchanges as a reference.

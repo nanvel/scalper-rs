@@ -5,4 +5,4 @@ mod binance_usd_futures;
 mod factory;
 
 pub use base::exchange::Exchange;
-pub use factory::ExchangeFactory;
+pub use factory::{ExchangeFactory, ExchangeKind};

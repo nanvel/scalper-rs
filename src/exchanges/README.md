@@ -1,7 +1,8 @@
 # Exchanges
 
 An exchange should implement the `src::exchanges::base::Exchange` trait.
-Then list it in the `src::exchanges::factory` file to make it available for use.
+Then add a variant to `ExchangeKind` in `src/exchanges/factory.rs` (its snake_case name is the
+`--exchange` / config value) and construct it in `ExchangeFactory::create`.
 
 Exchange responsibilities:
 

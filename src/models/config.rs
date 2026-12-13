@@ -1,4 +1,5 @@
 use super::color_schema::Theme;
+use crate::exchanges::ExchangeKind;
 use anyhow::Context;
 use clap::Parser;
 use rust_decimal::Decimal;
@@ -10,8 +11,8 @@ use std::path::PathBuf;
 pub struct Config {
     #[serde(default)]
     pub symbol: String,
-    #[serde(default = "default_exchange")]
-    pub exchange: String,
+    #[serde(default)]
+    pub exchange: ExchangeKind,
     #[serde(default)]
     pub theme: Theme,
     #[serde(default = "default_width")]
@@ -54,18 +55,14 @@ pub struct Config {
 struct Cli {
     #[arg(index = 1)]
     symbol: String,
-    #[arg(long)]
-    exchange: Option<String>,
+    #[arg(long, value_enum)]
+    exchange: Option<ExchangeKind>,
     #[arg(long)]
     theme: Option<String>,
     #[arg(long)]
     lot_size: Option<Decimal>,
     #[arg(long)]
     sl_pnl: Option<Decimal>,
-}
-
-fn default_exchange() -> String {
-    "binance_usd_futures".to_string()
 }
 
 fn default_size() -> Decimal {
@@ -223,6 +220,51 @@ mod tests {
     fn legacy_gateio_keys_are_ignored() {
         let c = parse("gateio_access_key = \"a\"\ngateio_secret_key = \"b\"");
         assert!(c.validate().is_ok());
+    }
+
+    #[test]
+    fn exchange_defaults_to_usd_futures() {
+        assert_eq!(parse("").exchange, ExchangeKind::BinanceUsdFutures);
+    }
+
+    #[test]
+    fn exchange_parses_snake_case_names() {
+        assert_eq!(
+            parse("exchange = 'binance_spot'").exchange,
+            ExchangeKind::BinanceSpot
+        );
+        assert_eq!(
+            parse("exchange = 'binance_us_spot'").exchange,
+            ExchangeKind::BinanceUsSpot
+        );
+    }
+
+    #[test]
+    fn unknown_exchange_in_config_lists_valid_names() {
+        let err = toml::from_str::<Config>("exchange = 'binance_futures'")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("binance_futures"), "{}", err);
+        for name in ["binance_usd_futures", "binance_spot", "binance_us_spot"] {
+            assert!(err.contains(name), "{}", err);
+        }
+    }
+
+    #[test]
+    fn cli_exchange_uses_the_same_names() {
+        let cli =
+            Cli::try_parse_from(["scalper", "BTCUSDT", "--exchange", "binance_us_spot"]).unwrap();
+        assert_eq!(cli.exchange, Some(ExchangeKind::BinanceUsSpot));
+    }
+
+    #[test]
+    fn unknown_exchange_on_cli_lists_valid_names() {
+        let err = Cli::try_parse_from(["scalper", "BTCUSDT", "--exchange", "binance"])
+            .unwrap_err()
+            .to_string();
+        for name in ["binance_usd_futures", "binance_spot", "binance_us_spot"] {
+            assert!(err.contains(name), "{}", err);
+        }
     }
 
     #[test]

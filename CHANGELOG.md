@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- An unknown exchange name (`--exchange` or `exchange` in the config) fails at startup with the list of valid names
+
 ### Removed
 
 - `gateio_usd_futures` exchange; only Binance (USD futures, spot, US spot) is supported. To add another exchange, ask

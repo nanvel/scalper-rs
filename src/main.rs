@@ -47,17 +47,13 @@ fn main() {
 
     let interval = Interval::M1;
     let mut exchange = ExchangeFactory::create(
-        config.exchange.as_str(),
+        config.exchange,
         config.symbol.clone(),
         200,
         &config,
         logs_sender.clone(),
         orders_sender,
-    )
-    .unwrap_or_else(|err| {
-        logs_manager.log_error(&format!("Error creating exchange: {}", err));
-        std::process::exit(1);
-    });
+    );
 
     let (symbol, shared_state) = exchange.start(interval).unwrap_or_else(|err| {
         logs_manager.log_error(&format!("Error starting streams: {:#}", err));
