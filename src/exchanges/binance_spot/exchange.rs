@@ -2,18 +2,13 @@ use super::client::BinanceClient;
 use super::market_stream::start_market_stream;
 use super::venue::SpotVenue;
 use crate::exchanges::base::exchange::Exchange;
+use crate::exchanges::base::runner::StreamRunner;
 use crate::models::{
-    CandlesState, Interval, Log, LogLevel, NewOrder, OpenInterestState, Order, OrderBookState,
-    OrderFlowState, SharedCandlesState, SharedState, Symbol,
+    Interval, Log, LogLevel, NewOrder, Order, SharedCandlesState, SharedState, Symbol,
 };
 use crate::utils::retry::run_forever;
-use parking_lot::RwLock;
 use std::sync::{Arc, mpsc::Sender};
 use std::thread;
-use std::time::Duration;
-use tokio::runtime;
-use tokio::sync::oneshot;
-use tokio::time::sleep;
 
 pub struct BinanceSpotExchange {
     name: &'static str,
@@ -22,8 +17,7 @@ pub struct BinanceSpotExchange {
     logs_sender: Sender<Log>,
     shared_candles_state: Option<SharedCandlesState>,
     client: Arc<BinanceClient>,
-    stop_tx: Option<oneshot::Sender<()>>,
-    handle: Option<thread::JoinHandle<()>>,
+    runner: StreamRunner,
 }
 
 impl Exchange for BinanceSpotExchange {
@@ -35,82 +29,34 @@ impl Exchange for BinanceSpotExchange {
         let symbol = self.client.get_symbol_sync()?;
         symbol.validate().map_err(anyhow::Error::msg)?;
 
-        let shared_candles_state =
-            Arc::new(RwLock::new(CandlesState::new(self.candles_limit, interval)));
-        let shared_order_book_state = Arc::new(RwLock::new(OrderBookState::new()));
-        let shared_order_flow_state = Arc::new(RwLock::new(OrderFlowState::new()));
-        let shared_open_interest_state = Arc::new(RwLock::new(OpenInterestState::new()));
-
-        self.shared_candles_state = Some(shared_candles_state.clone());
-
-        let symbol_clone = self.symbol.clone();
-        let candles_clone = shared_candles_state.clone();
-        let order_book_clone = shared_order_book_state.clone();
-        let order_flow_clone = shared_order_flow_state.clone();
-
-        let logs_sender_clone = self.logs_sender.clone();
-
-        let client_clone = self.client.clone();
+        let shared_state = SharedState::new(self.candles_limit, interval);
+        self.shared_candles_state = Some(shared_state.candles.clone());
 
         self.load_history_sync(interval)?;
 
-        let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
-
-        let handle = thread::spawn(move || {
-            let rt = runtime::Builder::new_multi_thread()
-                .worker_threads(1)
-                .enable_all()
-                .build()
-                .expect("Failed to build tokio runtime for streams");
-
-            rt.block_on(async move {
-                tokio::select! {
-                    _ = run_forever("MARKET", &logs_sender_clone, || start_market_stream(
-                        &client_clone,
-                        &symbol_clone,
-                        500,
-                        candles_clone.clone(),
-                        order_book_clone.clone(),
-                        order_flow_clone.clone(),
-                    )) => {}
-
-                    _ = shutdown_rx => {
-                        logs_sender_clone.send(
-                            Log::new(
-                                LogLevel::Info,
-                                "Shutting down market stream listener".to_string(),
-                                None,
-                            )).ok();
-                    }
-                }
-
-                sleep(Duration::from_millis(10)).await;
-            });
+        let symbol_clone = self.symbol.clone();
+        let state = shared_state.clone();
+        let logs_sender = self.logs_sender.clone();
+        let client = self.client.clone();
+        self.runner.start(self.logs_sender.clone(), async move {
+            run_forever("MARKET", &logs_sender, || {
+                start_market_stream(
+                    &client,
+                    &symbol_clone,
+                    500,
+                    state.candles.clone(),
+                    state.order_book.clone(),
+                    state.order_flow.clone(),
+                )
+            })
+            .await
         });
 
-        self.stop_tx = Some(shutdown_tx);
-        self.handle = Some(handle);
-
-        Ok((
-            symbol,
-            SharedState {
-                candles: shared_candles_state,
-                order_book: shared_order_book_state,
-                open_interest: shared_open_interest_state,
-                order_flow: shared_order_flow_state,
-            },
-        ))
+        Ok((symbol, shared_state))
     }
 
     fn stop(&mut self) {
-        if let Some(stop_tx) = self.stop_tx.take() {
-            let _ = stop_tx.send(());
-        }
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-        self.stop_tx = None;
-        self.handle = None;
+        self.runner.stop();
     }
 
     fn set_interval(&self, interval: Interval) {
@@ -190,8 +136,7 @@ impl BinanceSpotExchange {
             logs_sender,
             shared_candles_state: None,
             client,
-            stop_tx: None,
-            handle: None,
+            runner: StreamRunner::default(),
         }
     }
 }
