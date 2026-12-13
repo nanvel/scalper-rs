@@ -1,6 +1,7 @@
 use crate::models::{
     Alerts, CandlesState, Color, ColorSchema, Interval, Layout, Log, LogLevel, OpenInterestState,
-    Order, OrderBookState, OrderFlowState, OrderSide, OrderType, SharedState, Status, Timestamp,
+    Order, OrderBookState, OrderFlowState, OrderSide, OrderType, SharedState, Status, Theme,
+    Timestamp,
 };
 use crate::trader::Trader;
 use chrono::{TimeZone, Utc};
@@ -184,6 +185,28 @@ fn signed(value: Decimal, dp: u32) -> String {
     format!("{}{:.*}", sign, dp as usize, value.abs())
 }
 
+/// Shown by the help overlay (`H`). Keep in step with the key handling in main.rs and
+/// the README.
+const KEY_BINDINGS: [(&str, &str); 17] = [
+    ("+  /  -", "market buy / sell (lot x multiplier)"),
+    ("0", "flatten the position"),
+    ("R", "reverse the position"),
+    ("1 2 3 4", "choose lot multiplier"),
+    ("Ctrl + click", "limit order (Ctrl also locks the view)"),
+    ("Ctrl + Shift + click", "stop order"),
+    ("Shift + click", "price alert"),
+    ("C", "cancel all orders, clear alerts"),
+    ("Backspace", "dismiss the red status box"),
+    ("Shift + Up / Down", "zoom price out / in"),
+    ("Shift + Left / Right", "change interval"),
+    ("N", "reset order flow and volume scale"),
+    ("H", "show / hide this help"),
+    ("Esc", "exit"),
+    ("", ""),
+    ("Green / red lines", "buy / sell orders (stops dashed)"),
+    ("Theme", "auto switches 06:00 / 20:00 local"),
+];
+
 /// A run of status bar text in one colour.
 type Span = (String, Color);
 
@@ -249,6 +272,11 @@ pub struct Renderer {
     px_per_tick: Decimal,
     tick_size: Decimal,
     color_schema: ColorSchema,
+    /// The configured theme (may be `Auto`) and what it resolved to last time it was checked.
+    theme: Theme,
+    resolved_theme: Theme,
+    theme_checked: Timestamp,
+    show_help: bool,
     candles_updated: Timestamp,
     order_book_updated: Timestamp,
     order_flow_updated: Timestamp,
@@ -258,13 +286,8 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(
-        width: usize,
-        height: usize,
-        tick_size: Decimal,
-        color_schema: ColorSchema,
-        font: Font,
-    ) -> Self {
+    pub fn new(width: usize, height: usize, tick_size: Decimal, theme: Theme, font: Font) -> Self {
+        let resolved_theme = theme.resolve_now();
         let layout = Layout::new(width as i32, height as i32);
         let center_px = layout.center_px() as usize;
         Self {
@@ -278,7 +301,11 @@ impl Renderer {
             center_price: Decimal::ZERO,
             px_per_tick: Decimal::from(1),
             tick_size,
-            color_schema,
+            color_schema: ColorSchema::for_theme(resolved_theme),
+            theme,
+            resolved_theme,
+            theme_checked: Timestamp::now(),
+            show_help: false,
             candles_updated: Timestamp::from(0),
             order_book_updated: Timestamp::from(0),
             order_flow_updated: Timestamp::from(0),
@@ -353,6 +380,7 @@ impl Renderer {
         if force_redraw {
             self.force_redraw = true;
         }
+        self.refresh_theme();
 
         let price;
         if let Some(last_candle) = shared_state.candles.read().unwrap().last() {
@@ -1485,6 +1513,9 @@ impl Renderer {
         if let Some(log) = recent_log {
             self.draw_toast(&mut frame, log);
         }
+        if self.show_help {
+            self.draw_help(&mut frame);
+        }
         self.frame = frame;
         self.frame.get_data()
     }
@@ -1651,6 +1682,90 @@ impl Renderer {
         self.draw_label(dt, &text, right - width, top, width, color, cs.background);
     }
 
+    /// Key bindings panel over the middle of the window, toggled with `H`.
+    fn draw_help(&self, dt: &mut DrawTarget) {
+        let cs = &self.color_schema;
+        let font = LABEL_FONT + 2_f32;
+        let row = 18_f32;
+        let pad = 14_f32;
+        let col_gap = 18_f32;
+        let title = "Keys  (H to close)";
+
+        let key_width = KEY_BINDINGS
+            .iter()
+            .map(|(k, _)| self.text_width(k, font))
+            .fold(0_f32, f32::max);
+        let desc_width = KEY_BINDINGS
+            .iter()
+            .map(|(_, d)| self.text_width(d, font))
+            .fold(self.text_width(title, font) - key_width - col_gap, f32::max);
+
+        let width = (key_width + col_gap + desc_width + pad * 2_f32).round();
+        let height = (row * (KEY_BINDINGS.len() as f32 + 1.5) + pad * 2_f32).round();
+        let left = ((self.layout.width as f32 - width) / 2_f32)
+            .max(0_f32)
+            .round();
+        let top = ((self.layout.height as f32 - height) / 2_f32)
+            .max(0_f32)
+            .round();
+
+        // Dim everything behind the panel so it reads as modal.
+        dt.fill_rect(
+            0_f32,
+            0_f32,
+            self.layout.width as f32,
+            self.layout.height as f32,
+            &Source::Solid(cs.background.with_alpha(140).into()),
+            &DrawOptions::new(),
+        );
+        dt.fill_rect(
+            left - 1_f32,
+            top - 1_f32,
+            width + 2_f32,
+            height + 2_f32,
+            &Source::Solid(cs.border.into()),
+            &DrawOptions::new(),
+        );
+        dt.fill_rect(
+            left,
+            top,
+            width,
+            height,
+            &Source::Solid(cs.status_bar_background.into()),
+            &DrawOptions::new(),
+        );
+
+        let mut baseline = top + pad + row - 5_f32;
+        dt.draw_text(
+            &self.font,
+            font,
+            title,
+            Point::new(left + pad, baseline),
+            &Source::Solid(cs.text_light.into()),
+            &DrawOptions::new(),
+        );
+        baseline += row * 1.5;
+        for (key, desc) in KEY_BINDINGS {
+            dt.draw_text(
+                &self.font,
+                font,
+                key,
+                Point::new(left + pad, baseline),
+                &Source::Solid(cs.scale_bar.into()),
+                &DrawOptions::new(),
+            );
+            dt.draw_text(
+                &self.font,
+                font,
+                desc,
+                Point::new(left + pad + key_width + col_gap, baseline),
+                &Source::Solid(cs.text_light.into()),
+                &DrawOptions::new(),
+            );
+            baseline += row;
+        }
+    }
+
     fn draw_lock_tag(&self, dt: &mut DrawTarget) {
         let area = self.layout.orders_area;
         let width = area.width as f32 - 4_f32;
@@ -1806,6 +1921,26 @@ impl Renderer {
             m *= 2_f32;
         }
         Decimal::from(m as i32) * self.tick_size
+    }
+
+    /// Re-resolves an `Auto` theme once a minute, so a session running past 06:00 or
+    /// 20:00 switches schema without a restart.
+    fn refresh_theme(&mut self) {
+        let now = Timestamp::now();
+        if now.seconds() / 60 == self.theme_checked.seconds() / 60 {
+            return;
+        }
+        self.theme_checked = now;
+        let resolved = self.theme.resolve_now();
+        if resolved != self.resolved_theme {
+            self.resolved_theme = resolved;
+            self.color_schema = ColorSchema::for_theme(resolved);
+            self.force_redraw = true;
+        }
+    }
+
+    pub fn toggle_help(&mut self) {
+        self.show_help = !self.show_help;
     }
 
     pub fn reset_volume_range(&mut self) {

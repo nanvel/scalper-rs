@@ -20,7 +20,7 @@ Arguments:
 
 Options:
       --exchange <EXCHANGE>  
-      --theme <THEME> (dark, light, auto)       
+      --theme <THEME> (dark, light, auto: light 06:00-20:00 local time, re-checked every minute)       
       --lot-size <LOT_SIZE> (lot size in quote)
       --sl-pnl <SL_PNL> (optional, stop-loss PnL, see below)
 ```
@@ -40,12 +40,13 @@ Available exchanges (`src::exchanges::factory`):
 Usage:
 
 - `Esc` - exit the app
+- `H` - show / hide the key bindings overlay
 - `Shift + Up/Down` - scale in/out
 - `Shift + Left/Right` - change interval
 - `1`, `2`, `3`, `4` - choose lot multiplier
 - `N` - reset aggressive volume and volume scale
 - `+` - submit a market buy order (use lot size * multiplier)
-- `-` - submit a marker sell order
+- `-` - submit a market sell order
 - `0` (zero) - flat current position
 - `C` - cancel all open orders and clear price alerts
 - `Backspace` - dismiss the red error box in the status bar (stop-loss hit, no fills)

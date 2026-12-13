@@ -18,7 +18,7 @@ mod timestamp;
 pub use alerts::{AlertTriggerType, Alerts};
 pub use candles::{Candle, CandlesState, SharedCandlesState};
 pub use color::Color;
-pub use color_schema::ColorSchema;
+pub use color_schema::{ColorSchema, Theme};
 pub use config::Config;
 pub use interval::Interval;
 pub use layout::Layout;

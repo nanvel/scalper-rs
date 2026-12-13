@@ -2,7 +2,7 @@ use crate::models::Color;
 use chrono::{Local, Timelike};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize, Deserialize, Clone, Copy)]
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 #[derive(Default)]
 pub enum Theme {
@@ -112,18 +112,50 @@ impl ColorSchema {
         }
     }
 
+    /// The schema for a resolved theme: `Auto` is treated as dark; resolve it first.
     pub fn for_theme(theme: Theme) -> Self {
-        match theme {
+        match theme.resolve_now() {
             Theme::Light => Self::light(),
-            Theme::Dark => Self::dark(),
-            Theme::Auto => {
-                let hour = Local::now().hour();
-                if !(6..20).contains(&hour) {
-                    Self::dark()
-                } else {
-                    Self::light()
-                }
-            }
+            Theme::Dark | Theme::Auto => Self::dark(),
         }
+    }
+}
+
+impl Theme {
+    /// `Light` or `Dark`: `Auto` is light from 06:00 to 19:59 local time, dark otherwise.
+    pub fn resolve(self, hour: u32) -> Theme {
+        match self {
+            Theme::Auto if (6..20).contains(&hour) => Theme::Light,
+            Theme::Auto => Theme::Dark,
+            theme => theme,
+        }
+    }
+
+    pub fn resolve_now(self) -> Theme {
+        self.resolve(Local::now().hour())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_is_light_during_the_day() {
+        assert_eq!(Theme::Auto.resolve(6), Theme::Light);
+        assert_eq!(Theme::Auto.resolve(19), Theme::Light);
+    }
+
+    #[test]
+    fn auto_is_dark_at_night() {
+        assert_eq!(Theme::Auto.resolve(20), Theme::Dark);
+        assert_eq!(Theme::Auto.resolve(0), Theme::Dark);
+        assert_eq!(Theme::Auto.resolve(5), Theme::Dark);
+    }
+
+    #[test]
+    fn fixed_themes_ignore_the_hour() {
+        assert_eq!(Theme::Light.resolve(23), Theme::Light);
+        assert_eq!(Theme::Dark.resolve(12), Theme::Dark);
     }
 }

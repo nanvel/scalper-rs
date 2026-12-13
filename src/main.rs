@@ -16,7 +16,7 @@ use font_kit::family_name::FamilyName;
 use font_kit::properties::Properties;
 use font_kit::source::SystemSource;
 use minifb::{Key, MouseButton, MouseMode, Window, WindowOptions};
-use models::{AlertTriggerType, Alerts, ColorSchema, Config, Interval, LogManager};
+use models::{AlertTriggerType, Alerts, Config, Interval, LogManager};
 use rust_decimal::Decimal;
 use std::sync::mpsc;
 
@@ -93,7 +93,7 @@ fn main() {
         config.window_width,
         config.window_height,
         symbol.tick_size,
-        ColorSchema::for_theme(config.theme),
+        config.theme,
         font,
     );
 
@@ -262,6 +262,10 @@ fn main() {
             }
         }
         left_was_pressed = left_pressed;
+
+        if window.is_key_pressed(Key::H, minifb::KeyRepeat::No) {
+            renderer.toggle_help();
+        }
 
         if window.is_key_pressed(Key::Backspace, minifb::KeyRepeat::No) {
             logs_manager.dismiss();
