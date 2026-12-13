@@ -775,8 +775,18 @@ impl Renderer {
             value
         };
 
+        let pending = trader.get_open_orders().len();
+        let pending_color = if pending > 0 { value } else { label };
+
         vec![
-            (0, vec![side]),
+            (
+                0,
+                vec![
+                    side,
+                    (format!("  {}", pending), pending_color),
+                    (" pending".to_string(), label),
+                ],
+            ),
             (
                 2,
                 vec![
