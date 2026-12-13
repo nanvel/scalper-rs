@@ -11,8 +11,10 @@ use crate::models::{Log, LogLevel, Orders, Sound, Timestamp};
 use crate::renderer::Renderer;
 use crate::trader::Trader;
 use crate::utils::{allow_sleep, prevent_sleep};
+use anyhow::Context;
 use console::Term;
 use font_kit::family_name::FamilyName;
+use font_kit::font::Font;
 use font_kit::properties::Properties;
 use font_kit::source::SystemSource;
 use minifb::{Key, MouseButton, MouseMode, Window, WindowOptions};
@@ -68,27 +70,29 @@ fn main() {
             ..WindowOptions::default()
         },
     )
-    .unwrap();
+    .unwrap_or_else(|err| {
+        logs_manager.log_error(&format!("Error creating window: {}", err));
+        std::process::exit(1);
+    });
     window.set_target_fps(120);
 
     let mut trader = Trader::new(
         symbol.clone(),
         Orders::new(),
         [
-            config.lot_mult_1.unwrap(),
-            config.lot_mult_2.unwrap(),
-            config.lot_mult_3.unwrap(),
-            config.lot_mult_4.unwrap(),
+            config.lot_mult_1,
+            config.lot_mult_2,
+            config.lot_mult_3,
+            config.lot_mult_4,
         ],
-        config.lot_size.unwrap(),
+        config.lot_size,
         config.sl_pnl,
     );
 
-    let font = SystemSource::new()
-        .select_best_match(&[FamilyName::Monospace], &Properties::new())
-        .unwrap()
-        .load()
-        .unwrap();
+    let font = load_font().unwrap_or_else(|err| {
+        logs_manager.log_error(&format!("Error loading font: {:#}", err));
+        std::process::exit(1);
+    });
     let mut renderer = Renderer::new(
         config.window_width,
         config.window_height,
@@ -332,4 +336,12 @@ fn main() {
     logs_manager.consume();
 
     allow_sleep();
+}
+
+/// Loads the system monospace font used for all UI text.
+fn load_font() -> anyhow::Result<Font> {
+    let handle = SystemSource::new()
+        .select_best_match(&[FamilyName::Monospace], &Properties::new())
+        .context("No monospace font found")?;
+    handle.load().context("Failed to load monospace font")
 }

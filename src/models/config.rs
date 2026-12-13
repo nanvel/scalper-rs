@@ -23,15 +23,15 @@ pub struct Config {
     pub binance_secret_key: Option<String>,
 
     #[serde(default = "default_size")]
-    pub lot_size: Option<Decimal>,
+    pub lot_size: Decimal,
     #[serde(default = "default_mult_1")]
-    pub lot_mult_1: Option<usize>,
+    pub lot_mult_1: usize,
     #[serde(default = "default_mult_2")]
-    pub lot_mult_2: Option<usize>,
+    pub lot_mult_2: usize,
     #[serde(default = "default_mult_3")]
-    pub lot_mult_3: Option<usize>,
+    pub lot_mult_3: usize,
     #[serde(default = "default_mult_4")]
-    pub lot_mult_4: Option<usize>,
+    pub lot_mult_4: usize,
 
     pub sl_pnl: Option<Decimal>,
 
@@ -68,24 +68,24 @@ fn default_exchange() -> String {
     "binance_usd_futures".to_string()
 }
 
-fn default_size() -> Option<Decimal> {
-    Some(Decimal::from(100))
+fn default_size() -> Decimal {
+    Decimal::from(100)
 }
 
-fn default_mult_1() -> Option<usize> {
-    Some(1)
+fn default_mult_1() -> usize {
+    1
 }
 
-fn default_mult_2() -> Option<usize> {
-    Some(2)
+fn default_mult_2() -> usize {
+    2
 }
 
-fn default_mult_3() -> Option<usize> {
-    Some(5)
+fn default_mult_3() -> usize {
+    5
 }
 
-fn default_mult_4() -> Option<usize> {
-    Some(10)
+fn default_mult_4() -> usize {
+    10
 }
 
 fn default_maker_fee() -> Decimal {
@@ -127,7 +127,7 @@ impl Config {
             config.exchange = exchange;
         }
         if let Some(lot_size) = cli_overrides.lot_size {
-            config.lot_size = Some(lot_size);
+            config.lot_size = lot_size;
         }
         if let Some(sl_pnl) = cli_overrides.sl_pnl {
             config.sl_pnl = Some(sl_pnl);
@@ -150,10 +150,8 @@ impl Config {
 
     /// Rejects values that would make the app send invalid orders.
     pub fn validate(&self) -> Result<(), String> {
-        match self.lot_size {
-            Some(size) if size > Decimal::ZERO => {}
-            Some(size) => return Err(format!("lot_size must be > 0, got {}", size)),
-            None => return Err("lot_size is missing".to_string()),
+        if self.lot_size <= Decimal::ZERO {
+            return Err(format!("lot_size must be > 0, got {}", self.lot_size));
         }
         for (name, mult) in [
             ("lot_mult_1", self.lot_mult_1),
@@ -161,10 +159,8 @@ impl Config {
             ("lot_mult_3", self.lot_mult_3),
             ("lot_mult_4", self.lot_mult_4),
         ] {
-            match mult {
-                Some(m) if m >= 1 => {}
-                Some(m) => return Err(format!("{} must be >= 1, got {}", name, m)),
-                None => return Err(format!("{} is missing", name)),
+            if mult < 1 {
+                return Err(format!("{} must be >= 1, got {}", name, mult));
             }
         }
         let max_fee = Decimal::new(1, 2);
@@ -211,6 +207,16 @@ mod tests {
     #[test]
     fn validate_rejects_huge_fee() {
         assert!(parse("taker_fee = 0.5").validate().is_err());
+    }
+
+    #[test]
+    fn lot_settings_default_when_missing() {
+        let c = parse("");
+        assert_eq!(c.lot_size, Decimal::from(100));
+        assert_eq!(
+            [c.lot_mult_1, c.lot_mult_2, c.lot_mult_3, c.lot_mult_4],
+            [1, 2, 5, 10]
+        );
     }
 
     #[test]
