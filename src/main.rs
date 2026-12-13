@@ -7,7 +7,7 @@ mod utils;
 
 use crate::actions::{drain_orders, exit_position};
 use crate::exchanges::ExchangeFactory;
-use crate::models::{Log, LogLevel, Orders, Sound};
+use crate::models::{Log, LogLevel, Orders, Sound, Timestamp};
 use crate::renderer::Renderer;
 use crate::trader::Trader;
 use crate::utils::{allow_sleep, prevent_sleep};
@@ -297,7 +297,16 @@ fn main() {
             force_redraw,
         );
 
-        let pixels_buffer: Vec<u32> = renderer.to_pixes_buffer();
+        let mouse_y = window
+            .get_mouse_pos(MouseMode::Discard)
+            .map(|(_x, y)| y as i32);
+        let pixels_buffer: Vec<u32> = renderer.compose(
+            &trader,
+            mouse_y,
+            ctrl_pressed,
+            shift_pressed,
+            logs_manager.recent_log(Timestamp::now()),
+        );
         window
             .update_with_buffer(&pixels_buffer, window_width, window_height)
             .unwrap();

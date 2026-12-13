@@ -4,6 +4,9 @@ use console::{Term, style};
 use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 
+/// How long the most recent log message stays visible in the window.
+pub const RECENT_LOG_MS: u64 = 5_000;
+
 #[derive(Debug, Clone)]
 pub enum LogLevel {
     Info,
@@ -43,6 +46,7 @@ pub struct LogManager {
     warnings_queue: VecDeque<(String, Timestamp)>,
     status: Status,
     with_sound: bool,
+    last_log: Option<Log>,
 }
 
 impl LogManager {
@@ -53,6 +57,7 @@ impl LogManager {
             warnings_queue: VecDeque::new(),
             status: Status::Ok,
             with_sound,
+            last_log: None,
         }
     }
 
@@ -101,8 +106,18 @@ impl LogManager {
         Status::Ok
     }
 
+    /// The most recent log message, if it arrived less than `RECENT_LOG_MS` before `now`.
+    pub fn recent_log(&self, now: Timestamp) -> Option<&Log> {
+        self.last_log.as_ref().filter(|log| {
+            now.milliseconds()
+                .saturating_sub(log.created_at.milliseconds())
+                < RECENT_LOG_MS
+        })
+    }
+
     pub fn consume(&mut self) {
         while let Ok(alert) = self.receiver.try_recv() {
+            self.last_log = Some(alert.clone());
             match alert.level {
                 LogLevel::Info => {
                     self.log_info(&alert.message);
@@ -132,5 +147,31 @@ impl LogManager {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn recent_log_expires() {
+        let (sender, receiver) = mpsc::channel();
+        let mut manager = LogManager::new(receiver, Term::stdout(), false);
+        assert!(manager.recent_log(Timestamp::now()).is_none());
+
+        let log = Log::new(LogLevel::Error("SL".to_string()), "boom".to_string(), None);
+        let created = log.created_at.milliseconds();
+        sender.send(log).unwrap();
+        manager.consume();
+
+        let recent = manager.recent_log(Timestamp::from_milliseconds(created + 1_000));
+        assert_eq!(recent.map(|l| l.message.as_str()), Some("boom"));
+        assert!(
+            manager
+                .recent_log(Timestamp::from_milliseconds(created + RECENT_LOG_MS))
+                .is_none()
+        );
     }
 }

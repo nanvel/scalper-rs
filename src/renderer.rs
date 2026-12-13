@@ -1,9 +1,9 @@
 use crate::models::{
-    Alerts, CandlesState, ColorSchema, Interval, Layout, OpenInterestState, OrderBookState,
-    OrderFlowState, OrderSide, SharedState, Status, Timestamp,
+    Alerts, CandlesState, Color, ColorSchema, Interval, Layout, Log, LogLevel, OpenInterestState,
+    OrderBookState, OrderFlowState, OrderSide, SharedState, Status, Timestamp,
 };
 use crate::trader::Trader;
-use chrono::Utc;
+use chrono::{TimeZone, Utc};
 use f64_fixed::to_fixed_string;
 use font_kit::font::Font;
 use raqote::{
@@ -42,6 +42,99 @@ pub(crate) fn price_to_px_raw(
         None => saturated,
     }
 }
+
+/// What a left click at the cursor would do with the modifiers currently held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CursorAction {
+    Price,
+    LimitBuy,
+    LimitSell,
+    StopBuy,
+    StopSell,
+    Alert,
+    Offline,
+}
+
+impl CursorAction {
+    fn label(self) -> &'static str {
+        match self {
+            CursorAction::Price => "",
+            CursorAction::LimitBuy => "LIMIT BUY ",
+            CursorAction::LimitSell => "LIMIT SELL ",
+            CursorAction::StopBuy => "STOP BUY ",
+            CursorAction::StopSell => "STOP SELL ",
+            CursorAction::Alert => "ALERT ",
+            CursorAction::Offline => "OFFLINE ",
+        }
+    }
+}
+
+/// Mirrors the click handling in main.rs. The order side comes from `Trader::limit` /
+/// `Trader::stop` themselves, so the preview cannot disagree with the order that is sent.
+pub(crate) fn cursor_action(
+    trader: &Trader,
+    price: Decimal,
+    ctrl: bool,
+    shift: bool,
+) -> CursorAction {
+    if ctrl {
+        if price <= Decimal::ZERO {
+            return CursorAction::Price;
+        }
+        if !trader.is_online() {
+            return CursorAction::Offline;
+        }
+        let (order, buy, sell) = if shift {
+            (
+                trader.stop(price),
+                CursorAction::StopBuy,
+                CursorAction::StopSell,
+            )
+        } else {
+            (
+                trader.limit(price),
+                CursorAction::LimitBuy,
+                CursorAction::LimitSell,
+            )
+        };
+        match order.map(|o| o.order_side) {
+            Some(OrderSide::Buy) => buy,
+            Some(OrderSide::Sell) => sell,
+            None => CursorAction::Price,
+        }
+    } else if shift && trader.bid.is_some() {
+        CursorAction::Alert
+    } else {
+        CursorAction::Price
+    }
+}
+
+/// Formats a price with as many decimals as the tick size has.
+pub(crate) fn format_price(price: Decimal, tick_size: Decimal) -> String {
+    let dp = tick_size.normalize().scale();
+    format!("{:.*}", dp as usize, price.round_dp(dp))
+}
+
+fn stroke_hline(dt: &mut DrawTarget, x1: f32, x2: f32, y: f32, color: Color, width: f32) {
+    let mut pb = PathBuilder::new();
+    pb.move_to(x1, y);
+    pb.line_to(x2, y);
+    dt.stroke(
+        &pb.finish(),
+        &Source::Solid(color.into()),
+        &StrokeStyle {
+            width,
+            cap: LineCap::Butt,
+            join: LineJoin::Round,
+            ..Default::default()
+        },
+        &DrawOptions::new(),
+    );
+}
+
+/// Font size used by the small overlay labels.
+const LABEL_FONT: f32 = (14 * 72 / 96) as f32;
+const LABEL_HEIGHT: f32 = 16.0;
 
 const PX_PER_TICK_CHOICES: [&str; 17] = [
     "0.01", "0.02", "0.05", "0.1", "0.2", "0.5", "1", "3", "5", "7", "9", "11", "13", "15", "17",
@@ -433,20 +526,23 @@ impl Renderer {
             Status::Critical(_) => self.color_schema.status_critical,
         };
 
+        let font_size = ((area.height - 4) * 72 / 96) as f32;
+        let text_width = self.text_width(&status_text, font_size);
+        let box_width = (text_width + 16_f32).max(55_f32).round();
         self.dt.fill_rect(
             area.left as f32,
             area.top as f32,
-            55_f32,
+            box_width,
             area.height as f32,
             &Source::Solid(status_color.into()),
             &DrawOptions::new(),
         );
         self.dt.draw_text(
             &self.font,
-            ((area.height - 4) * 72 / 96) as f32,
-            &format!("{:^6}", status_text),
+            font_size,
+            &status_text,
             Point::new(
-                (area.left + 4) as f32,
+                area.left as f32 + ((box_width - text_width) / 2_f32).round(),
                 (area.top + area.height / 2 + 5) as f32,
             ),
             &Source::Solid(self.color_schema.text_light.into()),
@@ -472,10 +568,10 @@ impl Renderer {
         );
         self.dt.draw_text(
             &self.font,
-            ((area.height - 4) * 72 / 96) as f32,
+            font_size,
             &left_text,
             Point::new(
-                (area.left + 60) as f32,
+                area.left as f32 + box_width + 5_f32,
                 (area.top + area.height / 2 + 5) as f32,
             ),
             &Source::Solid(self.color_schema.text_light.into()),
@@ -1152,8 +1248,206 @@ impl Renderer {
         }
     }
 
-    pub fn to_pixes_buffer(&self) -> Vec<u32> {
-        self.dt.get_data().to_vec()
+    /// Returns the frame to show: a copy of the rendered panels with the per-frame
+    /// overlays (cursor line, lock tag, last log message) drawn on top. The overlays never
+    /// touch `self.dt`, so panels that were not redrawn this frame stay clean.
+    pub fn compose(
+        &self,
+        trader: &Trader,
+        mouse_y: Option<i32>,
+        ctrl: bool,
+        shift: bool,
+        recent_log: Option<&Log>,
+    ) -> Vec<u32> {
+        let mut frame = DrawTarget::from_vec(
+            self.layout.width,
+            self.layout.height,
+            self.dt.get_data().to_vec(),
+        );
+        if let Some(y) = mouse_y {
+            self.draw_cursor(&mut frame, trader, y, ctrl, shift);
+        }
+        if ctrl {
+            self.draw_lock_tag(&mut frame);
+        }
+        if let Some(log) = recent_log {
+            self.draw_toast(&mut frame, log);
+        }
+        frame.into_vec()
+    }
+
+    fn draw_cursor(&self, dt: &mut DrawTarget, trader: &Trader, y: i32, ctrl: bool, shift: bool) {
+        if y < 0 || y >= self.layout.status_area.top {
+            return;
+        }
+        let price = self.px_to_price(y);
+        let action = cursor_action(trader, price, ctrl, shift);
+        let cs = &self.color_schema;
+        let color = match action {
+            CursorAction::Price => cs.crosshair,
+            CursorAction::LimitBuy | CursorAction::StopBuy => cs.bid_bar,
+            CursorAction::LimitSell | CursorAction::StopSell => cs.ask_bar,
+            CursorAction::Alert => cs.alert,
+            CursorAction::Offline => cs.status_warning,
+        };
+        let yf = y as f32 + 0.5;
+        stroke_hline(dt, 0_f32, self.layout.width as f32, yf, color, 1.0);
+
+        let text = format!("{}{}", action.label(), format_price(price, self.tick_size));
+        let width = self.text_width(&text, LABEL_FONT) + 10_f32;
+        let area = self.layout.candles_area;
+        let right = (area.left + area.width) as f32 - 4_f32;
+        let top = (yf - LABEL_HEIGHT / 2_f32)
+            .clamp(0_f32, self.layout.status_area.top as f32 - LABEL_HEIGHT)
+            .round();
+        self.draw_label(dt, &text, right - width, top, width, color, cs.background);
+    }
+
+    fn draw_lock_tag(&self, dt: &mut DrawTarget) {
+        let area = self.layout.orders_area;
+        let width = area.width as f32 - 4_f32;
+        let cs = &self.color_schema;
+        // Outline the price axis so the frozen state is visible at a glance.
+        dt.fill_rect(
+            area.left as f32,
+            area.top as f32,
+            area.width as f32,
+            2_f32,
+            &Source::Solid(cs.status_warning.into()),
+            &DrawOptions::new(),
+        );
+        self.draw_label(
+            dt,
+            "LOCKED",
+            area.left as f32 + 2_f32,
+            area.top as f32 + 4_f32,
+            width,
+            cs.status_warning,
+            cs.background,
+        );
+    }
+
+    fn draw_toast(&self, dt: &mut DrawTarget, log: &Log) {
+        let cs = &self.color_schema;
+        let (tag, color) = match log.level {
+            LogLevel::Info => ("INFO", cs.status_ok),
+            LogLevel::Warning(..) => ("WARN", cs.status_warning),
+            LogLevel::Error(_) => ("ERROR", cs.status_critical),
+        };
+        let time = Utc
+            .timestamp_millis_opt(log.created_at.milliseconds() as i64)
+            .single()
+            .map(|dt| dt.format("%H:%M:%S").to_string())
+            .unwrap_or_default();
+
+        let area = self.layout.candles_area;
+        let left = (area.left + 8) as f32;
+        let top = (area.top + 8) as f32;
+        let height = 22_f32;
+        let tag_text = format!("{} {}", tag, time);
+        let tag_width = self.text_width(&tag_text, LABEL_FONT) + 12_f32;
+        let max_message_width = area.width as f32 - 16_f32 - tag_width - 12_f32;
+        if max_message_width <= 0_f32 {
+            return;
+        }
+        let message = self.fit_text(&log.message, LABEL_FONT, max_message_width);
+        let message_width = self.text_width(&message, LABEL_FONT) + 12_f32;
+
+        dt.fill_rect(
+            left - 1_f32,
+            top - 1_f32,
+            tag_width + message_width + 2_f32,
+            height + 2_f32,
+            &Source::Solid(color.into()),
+            &DrawOptions::new(),
+        );
+        dt.fill_rect(
+            left + tag_width,
+            top,
+            message_width,
+            height,
+            &Source::Solid(cs.status_bar_background.into()),
+            &DrawOptions::new(),
+        );
+        let baseline = top + height / 2_f32 + 4_f32;
+        dt.draw_text(
+            &self.font,
+            LABEL_FONT,
+            &tag_text,
+            Point::new(left + 6_f32, baseline),
+            &Source::Solid(cs.background.into()),
+            &DrawOptions::new(),
+        );
+        dt.draw_text(
+            &self.font,
+            LABEL_FONT,
+            &message,
+            Point::new(left + tag_width + 6_f32, baseline),
+            &Source::Solid(cs.text_light.into()),
+            &DrawOptions::new(),
+        );
+    }
+
+    /// A filled label with the text centred in it.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_label(
+        &self,
+        dt: &mut DrawTarget,
+        text: &str,
+        left: f32,
+        top: f32,
+        width: f32,
+        fill: Color,
+        text_color: Color,
+    ) {
+        dt.fill_rect(
+            left,
+            top,
+            width,
+            LABEL_HEIGHT,
+            &Source::Solid(fill.into()),
+            &DrawOptions::new(),
+        );
+        let text_width = self.text_width(text, LABEL_FONT);
+        dt.draw_text(
+            &self.font,
+            LABEL_FONT,
+            text,
+            Point::new(
+                left + ((width - text_width) / 2_f32).round(),
+                top + LABEL_HEIGHT / 2_f32 + 4_f32,
+            ),
+            &Source::Solid(text_color.into()),
+            &DrawOptions::new(),
+        );
+    }
+
+    /// Width in pixels of `text` drawn with `draw_text` at `size`.
+    fn text_width(&self, text: &str, size: f32) -> f32 {
+        let units_per_em = self.font.metrics().units_per_em as f32;
+        text.chars()
+            .filter_map(|c| self.font.glyph_for_char(c))
+            .filter_map(|g| self.font.advance(g).ok())
+            .map(|v| v.x())
+            .sum::<f32>()
+            * size
+            / units_per_em
+    }
+
+    /// Shortens `text` with a trailing "..." so it fits in `max_width`.
+    fn fit_text(&self, text: &str, size: f32, max_width: f32) -> String {
+        if self.text_width(text, size) <= max_width {
+            return text.to_string();
+        }
+        let mut chars: Vec<char> = text.chars().collect();
+        while !chars.is_empty() {
+            chars.pop();
+            let candidate = format!("{}...", chars.iter().collect::<String>());
+            if self.text_width(&candidate, size) <= max_width {
+                return candidate;
+            }
+        }
+        String::new()
     }
 
     fn scale_step(&self) -> Decimal {
@@ -1205,5 +1499,86 @@ mod tests {
     #[test]
     fn price_far_above_is_off_screen_up() {
         assert_eq!(px(Decimal::from_scientific("1e20").unwrap()), -PX_LIMIT);
+    }
+
+    fn dec(s: &str) -> Decimal {
+        Decimal::from_str(s).unwrap()
+    }
+
+    fn trader(online: bool) -> Trader {
+        let symbol = crate::models::Symbol {
+            slug: "BTCUSDT".to_string(),
+            tick_size: dec("0.1"),
+            step_size: dec("0.001"),
+            min_notional: dec("5"),
+        };
+        let mut t = Trader::new(
+            symbol,
+            crate::models::Orders::new(),
+            [1, 2, 3, 4],
+            dec("100"),
+            None,
+        );
+        t.set_market(Some(dec("100")), Some(dec("101")), online);
+        t
+    }
+
+    #[test]
+    fn cursor_action_limit_side_follows_trader() {
+        let t = trader(true);
+        // Trader::limit compares against the bid (100), not the ask.
+        assert_eq!(
+            cursor_action(&t, dec("99.9"), true, false),
+            CursorAction::LimitBuy
+        );
+        assert_eq!(
+            cursor_action(&t, dec("100"), true, false),
+            CursorAction::LimitSell
+        );
+        assert_eq!(
+            cursor_action(&t, dec("100.5"), true, false),
+            CursorAction::LimitSell
+        );
+    }
+
+    #[test]
+    fn cursor_action_stop_side_follows_trader() {
+        let t = trader(true);
+        assert_eq!(
+            cursor_action(&t, dec("99.9"), true, true),
+            CursorAction::StopSell
+        );
+        assert_eq!(
+            cursor_action(&t, dec("100"), true, true),
+            CursorAction::StopBuy
+        );
+    }
+
+    #[test]
+    fn cursor_action_alert_offline_and_plain() {
+        let t = trader(true);
+        assert_eq!(
+            cursor_action(&t, dec("99"), false, true),
+            CursorAction::Alert
+        );
+        assert_eq!(
+            cursor_action(&t, dec("99"), false, false),
+            CursorAction::Price
+        );
+        assert_eq!(
+            cursor_action(&t, dec("0"), true, false),
+            CursorAction::Price
+        );
+        assert_eq!(
+            cursor_action(&trader(false), dec("99"), true, false),
+            CursorAction::Offline
+        );
+    }
+
+    #[test]
+    fn format_price_uses_tick_decimals() {
+        assert_eq!(format_price(dec("100.26"), dec("0.10")), "100.3");
+        assert_eq!(format_price(dec("100"), dec("0.01")), "100.00");
+        assert_eq!(format_price(dec("12345.6"), dec("1")), "12346");
     }
 }
