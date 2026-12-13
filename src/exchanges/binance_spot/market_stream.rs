@@ -1,16 +1,9 @@
 use super::client::BinanceClient;
-use crate::exchanges::base::depth_sequencer::{DepthSequencer, SeqAction, SequenceMode};
-use crate::exchanges::base::streams::mark_offline;
-use crate::exchanges::binance_base::klines::KlineEvent;
-use crate::models::{
-    CandlesState, Interval, SharedCandlesState, SharedOrderBookState, SharedOrderFlowState,
-    Timestamp,
-};
+use crate::exchanges::base::depth_sequencer::SequenceMode;
+use crate::exchanges::binance_base::market_stream::MarketStream;
+use crate::models::{SharedCandlesState, SharedOrderBookState, SharedOrderFlowState};
 use futures_util::stream::StreamExt;
-use rust_decimal::Decimal;
-use serde::Deserialize;
-use std::str::FromStr;
-use tokio_tungstenite::{connect_async, tungstenite::protocol::Message};
+use tokio_tungstenite::connect_async;
 
 pub async fn start_market_stream(
     client: &BinanceClient,
@@ -30,172 +23,21 @@ pub async fn start_market_stream(
     let (ws_stream, _) = connect_async(ws_url).await?;
     let (_write, mut read) = ws_stream.split();
 
-    let mut candles_state_1m = CandlesState::new(60, Interval::M1);
-    for c in client
-        .get_candles("1m", candles_state_1m.capacity())
-        .await?
-    {
-        candles_state_1m.push(c);
-    }
-
-    let depth_snapshot = client.get_depth(dom_limit).await?;
-    {
-        let bids: Vec<(Decimal, Decimal)> = depth_snapshot
-            .bids
-            .iter()
-            .filter_map(|b| {
-                let price = Decimal::from_str(&b[0]).ok()?;
-                let qty = Decimal::from_str(&b[1]).ok()?;
-                Some((price, qty))
-            })
-            .collect();
-        let asks: Vec<(Decimal, Decimal)> = depth_snapshot
-            .asks
-            .iter()
-            .filter_map(|a| {
-                let price = Decimal::from_str(&a[0]).ok()?;
-                let qty = Decimal::from_str(&a[1]).ok()?;
-                Some((price, qty))
-            })
-            .collect();
-
-        let mut buffer = shared_dom_state.write();
-        buffer.init_snapshot(bids, asks);
-    }
-    let mut sequencer =
-        DepthSequencer::new(SequenceMode::Contiguous, depth_snapshot.last_update_id);
+    let mut stream = MarketStream::new(
+        SequenceMode::Contiguous,
+        client
+            .get_candles("1m", MarketStream::CANDLES_1M_LIMIT)
+            .await?,
+        client.get_depth(dom_limit).await?,
+        shared_candles_state,
+        shared_dom_state,
+        shared_order_flow_state,
+    );
 
     while let Some(msg) = read.next().await {
-        match msg {
-            Ok(Message::Text(text)) => {
-                if let Some(data) = extract_inner(&text) {
-                    if let Ok(event) = serde_json::from_value::<DepthUpdateEvent>(data.clone()) {
-                        match sequencer.check(event.first_update_id, event.update_id, None) {
-                            SeqAction::Skip => continue,
-                            SeqAction::Apply => {}
-                            SeqAction::Gap => {
-                                mark_offline(
-                                    &shared_candles_state,
-                                    &shared_dom_state,
-                                    &shared_order_flow_state,
-                                );
-                                anyhow::bail!("order book gap");
-                            }
-                        }
-                        let mut buffer = shared_dom_state.write();
-                        for b in event.bids.iter() {
-                            if let (Ok(price), Ok(qty)) =
-                                (Decimal::from_str(&b[0]), Decimal::from_str(&b[1]))
-                            {
-                                buffer.update_bid(price, qty);
-                            }
-                        }
-                        for a in event.asks.iter() {
-                            if let (Ok(price), Ok(qty)) =
-                                (Decimal::from_str(&a[0]), Decimal::from_str(&a[1]))
-                            {
-                                buffer.update_ask(price, qty);
-                            }
-                        }
-                        buffer.updated = Timestamp::from_milliseconds(event.event_time);
-                        buffer.online = true;
-                    } else if let Ok(event) = serde_json::from_value::<AggTradeEvent>(data.clone())
-                    {
-                        if let (Ok(price), Ok(qty)) = (
-                            Decimal::from_str(&event.price),
-                            Decimal::from_str(&event.quantity),
-                        ) {
-                            let mut buffer = shared_order_flow_state.write();
-                            // If maker == true, buyer is the market maker -> trade was seller-initiated (sell)
-                            if event.maker {
-                                buffer.sell(price, qty);
-                            } else {
-                                buffer.buy(price, qty);
-                            }
-                            buffer.updated = Timestamp::from_milliseconds(event.event_time);
-                            buffer.online = true;
-                        }
-                    } else if let Ok(event) = serde_json::from_value::<KlineEvent>(data.clone()) {
-                        candles_state_1m.push(event.kline.to_candle());
-
-                        let mut buffer = shared_candles_state.write();
-                        if let Some(candle) = candles_state_1m.to_candle(&buffer.interval) {
-                            buffer.push(candle);
-                            buffer.updated = Timestamp::from_milliseconds(event.event_time);
-                            buffer.online = true;
-                        };
-                    }
-                }
-            }
-            Ok(Message::Close(_)) => break,
-            Err(e) => {
-                mark_offline(
-                    &shared_candles_state,
-                    &shared_dom_state,
-                    &shared_order_flow_state,
-                );
-                return Err(e.into());
-            }
-            _ => {}
+        if !stream.on_message(msg)? {
+            break;
         }
     }
-
-    mark_offline(
-        &shared_candles_state,
-        &shared_dom_state,
-        &shared_order_flow_state,
-    );
-    Ok(())
-}
-
-fn extract_inner(text: &str) -> Option<serde_json::Value> {
-    match serde_json::from_str::<serde_json::Value>(text) {
-        Ok(v) => {
-            if v.get("stream").is_some() {
-                v.get("data").cloned()
-            } else {
-                Some(v)
-            }
-        }
-        Err(_) => None,
-    }
-}
-
-#[derive(Deserialize)]
-struct DepthUpdateEvent {
-    #[serde(rename = "U")]
-    first_update_id: u64,
-    #[serde(rename = "u")]
-    update_id: u64,
-    #[serde(rename = "b")]
-    bids: Vec<[String; 2]>,
-    #[serde(rename = "a")]
-    asks: Vec<[String; 2]>,
-    #[serde(rename = "E")]
-    event_time: u64,
-}
-
-#[derive(Deserialize)]
-struct AggTradeEvent {
-    #[serde(rename = "p")]
-    price: String,
-    #[serde(rename = "q")]
-    quantity: String,
-    #[serde(rename = "m")]
-    maker: bool,
-    #[serde(rename = "E")]
-    event_time: u64,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn depth_event_parses_sequence_fields() {
-        let e: DepthUpdateEvent =
-            serde_json::from_str(r#"{"e":"depthUpdate","E":1,"U":1,"u":2,"b":[],"a":[]}"#).unwrap();
-        assert_eq!(e.first_update_id, 1);
-        assert_eq!(e.update_id, 2);
-    }
+    stream.finish()
 }

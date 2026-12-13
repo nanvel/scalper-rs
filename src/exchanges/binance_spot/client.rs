@@ -1,6 +1,7 @@
 use crate::exchanges::base::http_client;
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
 use crate::exchanges::binance_base::klines::parse_kline_rows;
+use crate::exchanges::binance_base::market_stream::DepthSnapshot;
 use crate::models::{Candle, Symbol};
 use reqwest::{Client, Response};
 use rust_decimal::Decimal;
@@ -187,14 +188,6 @@ pub enum Filter {
     },
     #[serde(other)]
     Other,
-}
-
-#[derive(Deserialize)]
-pub struct DepthSnapshot {
-    #[serde(rename = "lastUpdateId")]
-    pub last_update_id: u64,
-    pub bids: Vec<[String; 2]>,
-    pub asks: Vec<[String; 2]>,
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@ use crate::exchanges::base::http_client;
 use crate::exchanges::binance_base::auth::{build_signed_query, get_timestamp};
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
 use crate::exchanges::binance_base::klines::parse_kline_rows;
+use crate::exchanges::binance_base::market_stream::DepthSnapshot;
 use crate::models::{
     Candle, NewOrder, Order, OrderSide, OrderStatus, OrderType, Symbol, Timestamp,
 };
@@ -641,14 +642,6 @@ pub struct BinanceCancelStopOrder {
 struct ListenKey {
     #[serde(rename = "listenKey")]
     listen_key: String,
-}
-
-#[derive(Deserialize)]
-pub struct DepthSnapshot {
-    #[serde(rename = "lastUpdateId")]
-    pub last_update_id: u64,
-    pub bids: Vec<[String; 2]>,
-    pub asks: Vec<[String; 2]>,
 }
 
 #[derive(Deserialize)]
