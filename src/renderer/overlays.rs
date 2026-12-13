@@ -1,5 +1,6 @@
 use super::Renderer;
 use super::text::{LABEL_FONT, LABEL_HEIGHT, format_price};
+use crate::bindings::BINDINGS;
 use crate::models::{Color, Log, LogLevel, OrderSide};
 use crate::trader::Trader;
 use chrono::{TimeZone, Utc};
@@ -89,27 +90,21 @@ fn stroke_hline(dt: &mut DrawTarget, x1: f32, x2: f32, y: f32, color: Color, wid
     );
 }
 
-/// Shown by the help overlay (`H`). Keep in step with the key handling in main.rs and
-/// the README.
-const KEY_BINDINGS: [(&str, &str); 17] = [
-    ("+  /  -", "market buy / sell (lot x multiplier)"),
-    ("0", "flatten the position"),
-    ("R", "reverse the position"),
-    ("1 2 3 4", "choose lot multiplier"),
-    ("Ctrl + click", "limit order (Ctrl also locks the view)"),
-    ("Ctrl + Shift + click", "stop order"),
-    ("Shift + click", "price alert"),
-    ("C", "cancel all orders, clear alerts"),
-    ("Backspace", "dismiss the red status box"),
-    ("Shift + Up / Down", "zoom price out / in"),
-    ("Shift + Left / Right", "change interval"),
-    ("N", "reset order flow and volume scale"),
-    ("H", "show / hide this help"),
-    ("Esc", "exit"),
-    ("", ""),
+/// Shown in the help overlay under the key bindings.
+const HELP_NOTES: [(&str, &str); 2] = [
     ("Green / red lines", "buy / sell orders (stops dashed)"),
     ("Theme", "auto switches 06:00 / 20:00 local"),
 ];
+
+/// Rows of the help overlay (`H`): every key binding, a blank row, then the notes.
+fn help_rows() -> Vec<(&'static str, &'static str)> {
+    BINDINGS
+        .iter()
+        .map(|b| (b.keys, b.description))
+        .chain([("", "")])
+        .chain(HELP_NOTES)
+        .collect()
+}
 
 impl Renderer {
     pub(super) fn draw_cursor(
@@ -156,18 +151,19 @@ impl Renderer {
         let pad = 14_f32;
         let col_gap = 18_f32;
         let title = "Keys  (H to close)";
+        let rows = help_rows();
 
-        let key_width = KEY_BINDINGS
+        let key_width = rows
             .iter()
             .map(|(k, _)| self.text_width(k, font))
             .fold(0_f32, f32::max);
-        let desc_width = KEY_BINDINGS
+        let desc_width = rows
             .iter()
             .map(|(_, d)| self.text_width(d, font))
             .fold(self.text_width(title, font) - key_width - col_gap, f32::max);
 
         let width = (key_width + col_gap + desc_width + pad * 2_f32).round();
-        let height = (row * (KEY_BINDINGS.len() as f32 + 1.5) + pad * 2_f32).round();
+        let height = (row * (rows.len() as f32 + 1.5) + pad * 2_f32).round();
         let left = ((self.layout.width as f32 - width) / 2_f32)
             .max(0_f32)
             .round();
@@ -211,7 +207,7 @@ impl Renderer {
             &DrawOptions::new(),
         );
         baseline += row * 1.5;
-        for (key, desc) in KEY_BINDINGS {
+        for (key, desc) in rows {
             dt.draw_text(
                 &self.font,
                 font,
@@ -395,5 +391,15 @@ mod tests {
             cursor_action(&trader(false), dec("99"), true, false),
             CursorAction::Offline
         );
+    }
+
+    #[test]
+    fn help_rows_list_bindings_then_notes() {
+        let rows = help_rows();
+        assert_eq!(rows.len(), 17);
+        assert_eq!(rows[0], ("+  /  -", "market buy / sell (lot x multiplier)"));
+        assert_eq!(rows[13], ("Esc", "exit"));
+        assert_eq!(rows[14], ("", ""));
+        assert_eq!(rows[16], ("Theme", "auto switches 06:00 / 20:00 local"));
     }
 }

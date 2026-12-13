@@ -1,5 +1,6 @@
 mod actions;
 mod app;
+mod bindings;
 mod exchanges;
 mod models;
 mod renderer;
@@ -10,6 +11,7 @@ mod utils;
 
 use crate::actions::exit_position;
 use crate::app::{App, Input, Modifiers, Screen};
+use crate::bindings::QUIT_KEY;
 use crate::exchanges::ExchangeFactory;
 use crate::models::{Orders, Timestamp};
 use crate::renderer::Renderer;
@@ -21,7 +23,7 @@ use font_kit::family_name::FamilyName;
 use font_kit::font::Font;
 use font_kit::properties::Properties;
 use font_kit::source::SystemSource;
-use minifb::{Key, MouseMode, Window, WindowOptions};
+use minifb::{MouseMode, Window, WindowOptions};
 use models::{Config, Interval, LogManager};
 use std::sync::mpsc;
 
@@ -107,7 +109,7 @@ fn main() {
     let mut app = App::new(trader, interval, shared_state.clone(), logs_sender);
     let mut input = Input::default();
     let mut force_redraw = true;
-    while window.is_open() && !window.is_key_down(Key::Escape) {
+    while window.is_open() && !window.is_key_down(QUIT_KEY) {
         force_redraw = force_redraw || app.consume_orders(&orders_receiver);
         force_redraw |= app.scan_alerts();
         app.sync_market();

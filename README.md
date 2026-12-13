@@ -39,23 +39,22 @@ Available exchanges (`src::exchanges::factory`):
 Need another exchange? Ask a coding agent (e.g. Claude Code) to add it: point it at `src/exchanges/README.md`,
 which describes the `Exchange` trait to implement, and use the Binance exchanges as a reference.
 
-Usage:
+Usage (the same list is shown in the app with `H`):
 
-- `Esc` - exit the app
-- `H` - show / hide the key bindings overlay
-- `Shift + Up/Down` - scale in/out
-- `Shift + Left/Right` - change interval
+- `+` / `-` - market buy / sell (lot x multiplier): lot size in quote times the chosen multiplier
+- `0` (zero) - flatten the position
+- `R` - reverse the position
 - `1`, `2`, `3`, `4` - choose lot multiplier
-- `N` - reset aggressive volume and volume scale
-- `+` - submit a market buy order (use lot size * multiplier)
-- `-` - submit a market sell order
-- `0` (zero) - flat current position
-- `C` - cancel all open orders and clear price alerts
-- `Backspace` - dismiss the red error box in the status bar (stop-loss hit, no fills)
-- `R` - reverse current position
-- `Ctrl + LBC (Left Button Click)` - submit a limit order
-- `Ctrl + Shift + LBC` - submit a stop order
-- `Shift + LBC` - add a price alert (enable sound in config)
+- `Ctrl + LBC (Left Button Click)` - limit order (Ctrl also locks the view)
+- `Ctrl + Shift + LBC` - stop order
+- `Shift + LBC` - price alert (enable sound in config)
+- `C` - cancel all orders, clear alerts
+- `Backspace` - dismiss the red status box (stop-loss hit, no fills)
+- `Shift + Up/Down` - zoom price out / in
+- `Shift + Left/Right` - change interval
+- `N` - reset order flow and volume scale (aggressive volume)
+- `H` - show / hide this help (an overlay with these key bindings)
+- `Esc` - exit the app
 
 ## Configuration
 

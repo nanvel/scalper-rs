@@ -2,6 +2,7 @@
 //! (`Input`), and how commands change the app (`App`).
 
 use crate::actions::{drain_orders, exit_position};
+use crate::bindings::{BINDINGS, Trigger};
 use crate::exchanges::Exchange;
 use crate::models::{
     AlertTriggerType, Alerts, Interval, Log, LogLevel, LogManager, Order, SharedState, Sound,
@@ -79,60 +80,44 @@ impl Input {
         mods: Modifiers,
         px_to_price: impl Fn(i32) -> Decimal,
     ) -> Vec<Command> {
-        let pressed = |key| window.is_key_pressed(key, KeyRepeat::No);
-        let mut commands = Vec::new();
-
-        for (i, key) in [Key::Key1, Key::Key2, Key::Key3, Key::Key4]
-            .into_iter()
-            .enumerate()
-        {
-            if pressed(key) {
-                commands.push(Command::SetLotMultiplier(i));
-            }
-        }
-
-        let keys = [
-            (Key::Equal, false, Command::MarketBuy),
-            (Key::Minus, false, Command::MarketSell),
-            (Key::Key0, false, Command::Flat),
-            (Key::R, false, Command::Reverse),
-            (Key::N, false, Command::ResetVolume),
-            (Key::Up, true, Command::ScaleOut),
-            (Key::Down, true, Command::ScaleIn),
-            (Key::Right, true, Command::IntervalUp),
-            (Key::Left, true, Command::IntervalDown),
-        ];
-        for (key, needs_shift, command) in keys {
-            if pressed(key) && (!needs_shift || mods.shift) {
-                commands.push(command);
-            }
-        }
-
         let left_pressed = window.get_mouse_down(MouseButton::Left);
-        if left_pressed
-            && !self.left_was_pressed
-            && let Some((_x, y)) = window.get_mouse_pos(MouseMode::Clamp)
-        {
-            let price = px_to_price(y as i32);
-            match (mods.ctrl, mods.shift) {
-                (true, true) => commands.push(Command::Stop(price)),
-                (true, false) => commands.push(Command::Limit(price)),
-                (false, true) => commands.push(Command::AddAlert(price)),
-                (false, false) => {}
-            }
-        }
+        let click_price = if left_pressed && !self.left_was_pressed {
+            window
+                .get_mouse_pos(MouseMode::Clamp)
+                .map(|(_x, y)| px_to_price(y as i32))
+        } else {
+            None
+        };
         self.left_was_pressed = left_pressed;
 
-        for (key, command) in [
-            (Key::H, Command::ToggleHelp),
-            (Key::Backspace, Command::DismissError),
-            (Key::C, Command::CancelAll),
-        ] {
-            if pressed(key) {
-                commands.push(command);
+        let mut commands = Vec::new();
+        for trigger in BINDINGS.iter().flat_map(|b| b.triggers) {
+            match *trigger {
+                Trigger::Key {
+                    key,
+                    shift,
+                    command,
+                } => {
+                    if window.is_key_pressed(key, KeyRepeat::No) && (!shift || mods.shift) {
+                        commands.push(command);
+                    }
+                }
+                Trigger::Click {
+                    ctrl,
+                    shift,
+                    command,
+                } => {
+                    if let Some(price) = click_price
+                        && ctrl == mods.ctrl
+                        && shift == mods.shift
+                    {
+                        commands.push(command(price));
+                    }
+                }
             }
         }
-
+        // A lot change applies to orders sent in the same frame.
+        commands.sort_by_key(|c| !matches!(c, Command::SetLotMultiplier(_)));
         commands
     }
 }
