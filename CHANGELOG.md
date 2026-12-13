@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-13
+
+### Added
+
+- Cursor line with a price label that previews what a click does: `LIMIT`/`STOP` `BUY`/`SELL` with Ctrl or
+  Ctrl+Shift, `ALERT` with Shift
+- Recent events (fills, rejections, offline warnings, stop-loss) shown in the window for a few seconds
+- `LOCKED` tag on the price axis while Ctrl freezes re-centring
+- Order lines tagged with type, side and quantity; stop orders drawn dashed
+- Average entry line with unrealised PnL
+- `H` toggles a key bindings overlay
+
+### Changed
+
+- Status bar shows the position side (`LONG` / `SHORT` / `FLAT`), pending order count, lot size and multiplier,
+  coloured PnL, labelled fee and a `UTC` clock; segments drop out instead of overlapping on narrow windows
+- The status box only appears for offline and sticky errors (e.g. stop-loss hit), sized to fit its text;
+  `Backspace` dismisses it
+- `theme = auto` switches between light and dark at 06:00 / 20:00 local time without a restart
+- Softer, bell-like sounds for order fills and price alerts
+
+### Fixed
+
+- Binance order responses without `avgPrice` are accepted
+- Binance order updates are received, and fills are never booked at price 0
+- `si:0` order updates are no longer treated as algo orders
+
 ## [1.1.0] - 2026-12-12
 
 ### Fixed
