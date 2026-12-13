@@ -35,7 +35,9 @@ Available exchanges (`src::exchanges::factory`):
 - `binance_usd_futures` (default, trading is supported)
 - `binance_spot`
 - `binance_us_spot` (available for US IPs)
-- `gateio_usd_futures`
+
+Need another exchange? Ask a coding agent (e.g. Claude Code) to add it: point it at `src/exchanges/README.md`,
+which describes the `Exchange` trait to implement, and use the Binance exchanges as a reference.
 
 Usage:
 

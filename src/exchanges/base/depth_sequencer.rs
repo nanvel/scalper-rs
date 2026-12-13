@@ -3,7 +3,7 @@
 pub enum SequenceMode {
     /// Binance USD-M futures: drop `u < id`, first applied has `U <= id <= u`, then `pu == previous u`.
     Futures,
-    /// Binance spot and Gate.io futures: drop `u <= id`, first applied has `U <= id + 1 <= u`,
+    /// Binance spot: drop `u <= id`, first applied has `U <= id + 1 <= u`,
     /// then `U == previous u + 1`.
     Contiguous,
 }

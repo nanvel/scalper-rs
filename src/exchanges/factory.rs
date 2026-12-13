@@ -2,7 +2,6 @@ use super::base::errors::ExchangeError;
 use super::base::exchange::Exchange;
 use super::binance_spot::{BinanceSpotExchange, SpotVenue};
 use super::binance_usd_futures::{BinanceUSDFuturesExchange, Fees};
-use super::gateio_usd_futures::GateioUSDFuturesExchange;
 use crate::models::Config;
 use crate::models::{Log, Order};
 use std::sync::mpsc::Sender;
@@ -39,11 +38,6 @@ impl ExchangeFactory {
             ))),
             "binance_us_spot" => Ok(Box::new(BinanceSpotExchange::new(
                 SpotVenue::Us,
-                symbol,
-                candles_limit,
-                logs_sender,
-            ))),
-            "gateio_usd_futures" => Ok(Box::new(GateioUSDFuturesExchange::new(
                 symbol,
                 candles_limit,
                 logs_sender,
