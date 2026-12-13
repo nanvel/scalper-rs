@@ -7,10 +7,8 @@ pub async fn start_open_interest_stream(
     open_interest_state: SharedOpenInterestState,
 ) -> anyhow::Result<()> {
     let result = poll_open_interest(client, &open_interest_state).await;
-    if result.is_err()
-        && let Ok(mut state) = open_interest_state.write()
-    {
-        state.online = false;
+    if result.is_err() {
+        open_interest_state.write().online = false;
     }
     result
 }
@@ -22,7 +20,7 @@ async fn poll_open_interest(
     let hist = client.get_open_interest_hist().await?;
 
     {
-        let mut state = open_interest_state.write().unwrap();
+        let mut state = open_interest_state.write();
         for (ts, oi) in hist.iter() {
             state.push(ts, *oi);
         }
@@ -33,7 +31,7 @@ async fn poll_open_interest(
         let (ts, oi) = client.get_open_interest().await?;
 
         {
-            let mut state = open_interest_state.write().unwrap();
+            let mut state = open_interest_state.write();
             state.push(&ts, oi);
             state.online = true;
             state.updated = ts;

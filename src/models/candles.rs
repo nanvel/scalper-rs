@@ -1,9 +1,10 @@
 use super::interval::Interval;
 use super::timestamp::Timestamp;
+use parking_lot::RwLock;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::Zero;
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Candle {

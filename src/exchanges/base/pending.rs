@@ -1,4 +1,5 @@
-use std::sync::{Arc, Condvar, Mutex};
+use parking_lot::{Condvar, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,7 @@ struct Guard(Arc<(Mutex<usize>, Condvar)>);
 impl Drop for Guard {
     fn drop(&mut self) {
         let (lock, cvar) = &*self.0;
-        let mut count = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut count = lock.lock();
         *count = count.saturating_sub(1);
         cvar.notify_all();
     }
@@ -23,7 +24,7 @@ impl Drop for Guard {
 impl PendingTasks {
     pub fn spawn<F: FnOnce() + Send + 'static>(&self, f: F) {
         {
-            let mut count = self.inner.0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut count = self.inner.0.lock();
             *count += 1;
         }
         let guard = Guard(self.inner.clone());
@@ -37,16 +38,11 @@ impl PendingTasks {
     pub fn wait(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let (lock, cvar) = &*self.inner;
-        let mut count = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut count = lock.lock();
         while *count > 0 {
-            let now = Instant::now();
-            if now >= deadline {
+            if cvar.wait_until(&mut count, deadline).timed_out() && *count > 0 {
                 return false;
             }
-            count = cvar
-                .wait_timeout(count, deadline - now)
-                .unwrap_or_else(|e| e.into_inner())
-                .0;
         }
         true
     }

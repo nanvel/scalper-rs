@@ -383,7 +383,7 @@ impl Renderer {
         self.refresh_theme();
 
         let price;
-        if let Some(last_candle) = shared_state.candles.read().unwrap().last() {
+        if let Some(last_candle) = shared_state.candles.read().last() {
             price = last_candle.close;
         } else {
             return;
@@ -395,17 +395,17 @@ impl Renderer {
             self.adjust_center(price);
         }
 
-        let candles_updated = shared_state.candles.read().unwrap().updated;
-        let order_book_updated = shared_state.order_book.read().unwrap().updated;
-        let order_flow_updated = shared_state.order_flow.read().unwrap().updated;
+        let candles_updated = shared_state.candles.read().updated;
+        let order_book_updated = shared_state.order_book.read().updated;
+        let order_flow_updated = shared_state.order_flow.read().updated;
 
         let scale_step = self.scale_step();
 
         if self.candles_updated != candles_updated || self.force_redraw {
             self.draw_orders(trader, price, scale_step, alerts);
             self.draw_candles(
-                &shared_state.candles.read().unwrap(),
-                &shared_state.open_interest.read().unwrap(),
+                &shared_state.candles.read(),
+                &shared_state.open_interest.read(),
                 scale_step,
                 &interval,
             );
@@ -413,13 +413,13 @@ impl Renderer {
         }
 
         if self.order_book_updated != order_book_updated || self.force_redraw {
-            self.draw_order_book(&shared_state.order_book.read().unwrap());
+            self.draw_order_book(&shared_state.order_book.read());
             self.order_book_updated = order_book_updated;
         }
 
         if self.order_flow_updated != order_flow_updated || self.force_redraw {
             {
-                let order_flow_state = shared_state.order_flow.read().unwrap();
+                let order_flow_state = shared_state.order_flow.read();
                 let balance = order_flow_state.get_balance();
                 if order_flow_state.updated.seconds() / 60 > self.balance_ts.seconds() / 60 {
                     for i in (1..self.balance.len()).rev() {

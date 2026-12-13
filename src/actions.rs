@@ -43,8 +43,8 @@ mod tests {
     use crate::models::{
         Interval, NewOrder, OrderSide, OrderStatus, OrderType, Orders, SharedState, Symbol,
     };
+    use parking_lot::Mutex;
     use rust_decimal::Decimal;
-    use std::sync::Mutex;
     use std::sync::mpsc;
 
     #[derive(Default)]
@@ -63,15 +63,12 @@ mod tests {
         fn stop(&mut self) {}
         fn set_interval(&self, _: Interval) {}
         fn place_order(&self, o: NewOrder) {
-            self.placed.lock().unwrap().push((
-                o.order_type,
-                o.order_side,
-                o.quantity,
-                o.reduce_only,
-            ));
+            self.placed
+                .lock()
+                .push((o.order_type, o.order_side, o.quantity, o.reduce_only));
         }
         fn cancel_order(&self, o: Order) {
-            self.canceled.lock().unwrap().push(o.id);
+            self.canceled.lock().push(o.id);
         }
     }
 
@@ -107,8 +104,8 @@ mod tests {
         ));
         let ex = RecordingExchange::default();
         exit_position(&t, &ex);
-        assert_eq!(*ex.canceled.lock().unwrap(), vec!["L1".to_string()]);
-        let placed = ex.placed.lock().unwrap();
+        assert_eq!(*ex.canceled.lock(), vec!["L1".to_string()]);
+        let placed = ex.placed.lock();
         assert_eq!(placed.len(), 1);
         let (ot, side, qty, ro) = &placed[0];
         assert_eq!(*ot, OrderType::Market);
@@ -122,8 +119,8 @@ mod tests {
         let t = trader();
         let ex = RecordingExchange::default();
         exit_position(&t, &ex);
-        assert!(ex.placed.lock().unwrap().is_empty());
-        assert!(ex.canceled.lock().unwrap().is_empty());
+        assert!(ex.placed.lock().is_empty());
+        assert!(ex.canceled.lock().is_empty());
     }
 
     #[test]

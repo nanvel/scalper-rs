@@ -1,7 +1,8 @@
 use super::Timestamp;
+use parking_lot::RwLock;
 use rust_decimal::Decimal;
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 #[derive(Debug)]
 pub struct OpenInterestState {

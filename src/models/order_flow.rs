@@ -1,7 +1,8 @@
 use super::timestamp::Timestamp;
+use parking_lot::RwLock;
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 pub struct OrderFlowState {
     pub buys: BTreeMap<Decimal, Decimal>,

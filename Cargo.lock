@@ -2196,6 +2196,7 @@ dependencies = [
  "hmac",
  "minifb",
  "once_cell",
+ "parking_lot",
  "raqote",
  "reqwest",
  "rodio",

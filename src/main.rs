@@ -137,7 +137,7 @@ fn main() {
         }
 
         {
-            let order_book = shared_state.order_book.read().unwrap();
+            let order_book = shared_state.order_book.read();
             trader.set_market(order_book.bid(), order_book.ask(), order_book.online);
         }
 
@@ -202,7 +202,7 @@ fn main() {
         }
 
         if window.is_key_pressed(Key::N, minifb::KeyRepeat::No) {
-            shared_state.order_flow.write().unwrap().reset();
+            shared_state.order_flow.write().reset();
             renderer.reset_volume_range();
         }
 

@@ -59,7 +59,7 @@ pub async fn start_market_stream(
             })
             .collect();
 
-        let mut buffer = shared_dom_state.write().unwrap();
+        let mut buffer = shared_dom_state.write();
         buffer.init_snapshot(bids, asks);
     }
     let mut sequencer =
@@ -82,7 +82,7 @@ pub async fn start_market_stream(
                                 anyhow::bail!("order book gap");
                             }
                         }
-                        let mut buffer = shared_dom_state.write().unwrap();
+                        let mut buffer = shared_dom_state.write();
                         for b in event.bids.iter() {
                             if let (Ok(price), Ok(qty)) =
                                 (Decimal::from_str(&b[0]), Decimal::from_str(&b[1]))
@@ -105,7 +105,7 @@ pub async fn start_market_stream(
                             Decimal::from_str(&event.price),
                             Decimal::from_str(&event.quantity),
                         ) {
-                            let mut buffer = shared_order_flow_state.write().unwrap();
+                            let mut buffer = shared_order_flow_state.write();
                             // If maker == true, buyer is the market maker -> trade was seller-initiated (sell)
                             if event.maker {
                                 buffer.sell(price, qty);
@@ -118,7 +118,7 @@ pub async fn start_market_stream(
                     } else if let Ok(event) = serde_json::from_value::<KlineEvent>(data.clone()) {
                         candles_state_1m.push(event.kline.to_candle());
 
-                        let mut buffer = shared_candles_state.write().unwrap();
+                        let mut buffer = shared_candles_state.write();
                         if let Some(candle) = candles_state_1m.to_candle(&buffer.interval) {
                             buffer.push(candle);
                             buffer.updated = Timestamp::from_milliseconds(event.event_time);

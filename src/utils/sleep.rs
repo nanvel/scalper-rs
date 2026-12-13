@@ -6,11 +6,11 @@ use winapi::um::winbase::{
 };
 
 #[cfg(target_os = "macos")]
+use parking_lot::Mutex;
+#[cfg(target_os = "macos")]
 use std::process::Child;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::process::Command;
-#[cfg(target_os = "macos")]
-use std::sync::Mutex;
 
 #[cfg(target_os = "macos")]
 static CAFFEINATE_CHILD: Lazy<Mutex<Option<Child>>> = Lazy::new(|| Mutex::new(None));
@@ -23,7 +23,7 @@ pub fn prevent_sleep() {
 
     #[cfg(target_os = "macos")]
     {
-        let mut guard = CAFFEINATE_CHILD.lock().unwrap();
+        let mut guard = CAFFEINATE_CHILD.lock();
         if guard.is_none()
             && let Ok(child) = Command::new("caffeinate")
                 .arg("-d") // prevent display sleep
@@ -48,7 +48,7 @@ pub fn allow_sleep() {
 
     #[cfg(target_os = "macos")]
     {
-        let mut guard = CAFFEINATE_CHILD.lock().unwrap();
+        let mut guard = CAFFEINATE_CHILD.lock();
         if let Some(mut child) = guard.take() {
             let _ = child.kill();
             let _ = child.wait();

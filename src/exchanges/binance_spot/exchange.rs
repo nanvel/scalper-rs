@@ -7,7 +7,8 @@ use crate::models::{
     OrderFlowState, SharedCandlesState, SharedState, Symbol,
 };
 use crate::utils::retry::run_forever;
-use std::sync::{Arc, RwLock, mpsc::Sender};
+use parking_lot::RwLock;
+use std::sync::{Arc, mpsc::Sender};
 use std::thread;
 use std::time::Duration;
 use tokio::runtime;
@@ -116,7 +117,7 @@ impl Exchange for BinanceSpotExchange {
         let Some(shared_candles_state) = self.shared_candles_state.clone() else {
             return;
         };
-        shared_candles_state.write().unwrap().clear(interval);
+        shared_candles_state.write().clear(interval);
 
         let client = self.client.clone();
         let logs_sender = self.logs_sender.clone();
@@ -126,7 +127,6 @@ impl Exchange for BinanceSpotExchange {
                 Ok(candles) => {
                     shared_candles_state
                         .write()
-                        .unwrap()
                         .replace_history(interval, candles);
                 }
                 Err(e) => {
@@ -166,7 +166,7 @@ impl BinanceSpotExchange {
             .client
             .get_candles_sync(interval_str(interval), self.candles_limit)?;
         if let Some(shared_candles_state) = self.shared_candles_state.as_ref() {
-            let mut buffer = shared_candles_state.write().unwrap();
+            let mut buffer = shared_candles_state.write();
             buffer.clear(interval);
             for candle in candles {
                 buffer.push(candle);
