@@ -201,6 +201,41 @@ impl Orders {
             .max_by_key(|o| o.timestamp)
     }
 
+    /// Average entry price of the open position, or `None` when flat.
+    ///
+    /// Fills are replayed in time order: adding to the position averages the entry,
+    /// reducing it keeps the entry, and a fill that flips the side starts a new entry
+    /// at that fill's price.
+    pub fn average_entry(&self) -> Option<Decimal> {
+        let mut fills: Vec<&Order> = self
+            .orders
+            .iter()
+            .filter(|o| o.executed_quantity > Decimal::ZERO)
+            .collect();
+        fills.sort_by_key(|o| o.timestamp);
+
+        let mut position = Decimal::ZERO;
+        let mut entry = Decimal::ZERO;
+        for fill in fills {
+            let qty = match fill.order_side {
+                OrderSide::Buy => fill.executed_quantity,
+                OrderSide::Sell => -fill.executed_quantity,
+            };
+            let next = position + qty;
+            if position.is_zero() || position.is_sign_positive() == qty.is_sign_positive() {
+                entry = (entry * position.abs() + fill.average_price * qty.abs()) / next.abs();
+            } else if !next.is_zero() && next.is_sign_positive() != position.is_sign_positive() {
+                entry = fill.average_price;
+            }
+            position = next;
+        }
+        if position.is_zero() {
+            None
+        } else {
+            Some(entry)
+        }
+    }
+
     pub fn price_at_pnl(&self, pnl: Decimal) -> Option<Decimal> {
         let base_balance = self.base_balance();
         if base_balance == Decimal::ZERO {
@@ -313,6 +348,74 @@ pub(crate) mod tests {
         o.consume(order("1", OrderSide::Buy, OrderStatus::Filled, "1", true));
         assert_eq!(o.base_balance(), Decimal::ZERO);
         assert!(o.open().is_empty());
+    }
+
+    fn fill(id: &str, side: OrderSide, qty: &str, price: &str, ts: u64) -> Order {
+        let mut o = order(id, side, OrderStatus::Filled, qty, false);
+        o.quantity = dec(qty);
+        o.average_price = dec(price);
+        o.timestamp = Timestamp::from_seconds(ts);
+        o
+    }
+
+    #[test]
+    fn average_entry_is_none_when_flat() {
+        let mut o = Orders::new();
+        assert_eq!(o.average_entry(), None);
+        o.consume(fill("1", OrderSide::Buy, "1", "100", 1));
+        o.consume(fill("2", OrderSide::Sell, "1", "110", 2));
+        assert_eq!(o.average_entry(), None);
+    }
+
+    #[test]
+    fn average_entry_weights_adds() {
+        let mut o = Orders::new();
+        o.consume(fill("1", OrderSide::Buy, "1", "100", 1));
+        o.consume(fill("2", OrderSide::Buy, "3", "104", 2));
+        assert_eq!(o.average_entry(), Some(dec("103")));
+    }
+
+    #[test]
+    fn average_entry_kept_on_reduce() {
+        let mut o = Orders::new();
+        o.consume(fill("1", OrderSide::Sell, "2", "100", 1));
+        o.consume(fill("2", OrderSide::Sell, "2", "90", 2));
+        o.consume(fill("3", OrderSide::Buy, "3", "80", 3));
+        assert_eq!(o.average_entry(), Some(dec("95")));
+    }
+
+    #[test]
+    fn average_entry_resets_on_flip() {
+        let mut o = Orders::new();
+        o.consume(fill("1", OrderSide::Buy, "1", "100", 1));
+        o.consume(fill("2", OrderSide::Sell, "3", "105", 2));
+        assert_eq!(o.average_entry(), Some(dec("105")));
+    }
+
+    #[test]
+    fn average_entry_starts_fresh_after_flat() {
+        let mut o = Orders::new();
+        o.consume(fill("1", OrderSide::Buy, "1", "100", 1));
+        o.consume(fill("2", OrderSide::Sell, "1", "110", 2));
+        o.consume(fill("3", OrderSide::Buy, "1", "120", 3));
+        assert_eq!(o.average_entry(), Some(dec("120")));
+    }
+
+    #[test]
+    fn average_entry_replays_fills_in_time_order() {
+        let mut o = Orders::new();
+        // A limit placed first but filled last must not count as the opening fill.
+        o.consume(fill("1", OrderSide::Sell, "1", "110", 5));
+        o.consume(fill("2", OrderSide::Buy, "2", "100", 1));
+        assert_eq!(o.average_entry(), Some(dec("100")));
+    }
+
+    #[test]
+    fn average_entry_ignores_pending_without_fills() {
+        let mut o = Orders::new();
+        o.consume(fill("1", OrderSide::Buy, "1", "100", 1));
+        o.consume(order("2", OrderSide::Buy, OrderStatus::Pending, "0", false));
+        assert_eq!(o.average_entry(), Some(dec("100")));
     }
 
     #[test]

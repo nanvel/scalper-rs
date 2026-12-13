@@ -1,6 +1,6 @@
 use crate::models::{
     Alerts, CandlesState, Color, ColorSchema, Interval, Layout, Log, LogLevel, OpenInterestState,
-    OrderBookState, OrderFlowState, OrderSide, SharedState, Status, Timestamp,
+    Order, OrderBookState, OrderFlowState, OrderSide, OrderType, SharedState, Status, Timestamp,
 };
 use crate::trader::Trader;
 use chrono::{TimeZone, Utc};
@@ -132,9 +132,66 @@ fn stroke_hline(dt: &mut DrawTarget, x1: f32, x2: f32, y: f32, color: Color, wid
     );
 }
 
+/// Short tag for an open order line, e.g. `LMT BUY 0.012` or `STP SELL 0.012`.
+/// Shows the quantity still to fill.
+pub(crate) fn order_tag(order: &Order) -> String {
+    let kind = match order.order_type {
+        OrderType::Limit => "LMT",
+        OrderType::Stop => "STP",
+        OrderType::Market => "MKT",
+    };
+    let side = match order.order_side {
+        OrderSide::Buy => "BUY",
+        OrderSide::Sell => "SELL",
+    };
+    let remaining = (order.quantity - order.executed_quantity).max(Decimal::ZERO);
+    format!("{} {} {}", kind, side, remaining.normalize())
+}
+
+/// Moves labels of `height` apart so none overlap, keeping each as close to its wanted
+/// top as possible and all of them within `min..=max - height`. Returns the new tops in
+/// the order given.
+pub(crate) fn stack_labels(wanted: &[f32], height: f32, min: f32, max: f32) -> Vec<f32> {
+    let mut idx: Vec<usize> = (0..wanted.len()).collect();
+    idx.sort_by(|&a, &b| wanted[a].total_cmp(&wanted[b]));
+    let mut tops = vec![0_f32; wanted.len()];
+    // Push down past the label above, then pull back up from the bottom edge.
+    let mut next_free = min;
+    for &i in &idx {
+        tops[i] = wanted[i].max(next_free);
+        next_free = tops[i] + height;
+    }
+    let mut limit = max - height;
+    for &i in idx.iter().rev() {
+        tops[i] = tops[i].min(limit);
+        limit = tops[i] - height;
+    }
+    // Too many to fit: keep them inside from the top down, overlapping at the bottom.
+    for t in tops.iter_mut() {
+        *t = t.max(min);
+    }
+    tops
+}
+
+/// Formats a signed amount with an explicit sign, e.g. `+12.30` or `-0.40`.
+fn signed(value: Decimal, dp: u32) -> String {
+    let value = value.round_dp(dp);
+    let sign = if value.is_sign_negative() && !value.is_zero() {
+        "-"
+    } else {
+        "+"
+    };
+    format!("{}{:.*}", sign, dp as usize, value.abs())
+}
+
+/// A run of status bar text in one colour.
+type Span = (String, Color);
+
 /// Font size used by the small overlay labels.
 const LABEL_FONT: f32 = (14 * 72 / 96) as f32;
 const LABEL_HEIGHT: f32 = 16.0;
+/// Font size of the status bar text.
+const STATUS_FONT: f32 = 13.0;
 
 const PX_PER_TICK_CHOICES: [&str; 17] = [
     "0.01", "0.02", "0.05", "0.1", "0.2", "0.5", "1", "3", "5", "7", "9", "11", "13", "15", "17",
@@ -432,7 +489,7 @@ impl Renderer {
             &DrawOptions::new(),
         );
 
-        // orders
+        // orders: limits solid, stops dashed
         for order in trader.get_open_orders() {
             let color = match order.order_side {
                 OrderSide::Buy => self.color_schema.bid_bar,
@@ -446,13 +503,19 @@ impl Renderer {
             pb.line_to((area.left + area.width - 1) as f32 + 3_f32, y as f32);
             let path = pb.finish();
 
+            let dash_array = if order.order_type == OrderType::Stop {
+                vec![3.0, 3.0]
+            } else {
+                Vec::new()
+            };
             self.dt.stroke(
                 &path,
                 &Source::Solid(color.into()),
                 &StrokeStyle {
                     width: 1.0,
-                    cap: LineCap::Round,
+                    cap: LineCap::Butt,
                     join: LineJoin::Round,
+                    dash_array,
                     ..Default::default()
                 },
                 &DrawOptions::new(),
@@ -480,28 +543,24 @@ impl Renderer {
             );
         }
 
+        // Last fill: a small triangle at the left of the price axis, pointing at the price.
+        // The position's average entry is the full-width line drawn in `compose`.
         if let Some(order) = trader.get_last_closed_order() {
-            // solid triangle
             let color = match order.order_side {
-                OrderSide::Buy => self.color_schema.volume_buy,
-                OrderSide::Sell => self.color_schema.volume_sell,
+                OrderSide::Buy => self.color_schema.bid_bar,
+                OrderSide::Sell => self.color_schema.ask_bar,
             };
 
-            let y = self.price_to_px(order.average_price);
+            let y = self.price_to_px(order.average_price) as f32;
+            let x = area.left as f32 + 1_f32;
             let mut pb = PathBuilder::new();
-            pb.move_to(area.left as f32 + 3_f32, y as f32);
-            pb.line_to((area.left + area.width) as f32 - 1_f32, y as f32);
-            let path = pb.finish();
-
-            self.dt.stroke(
-                &path,
+            pb.move_to(x, y - 4_f32);
+            pb.line_to(x + 6_f32, y);
+            pb.line_to(x, y + 4_f32);
+            pb.close();
+            self.dt.fill(
+                &pb.finish(),
                 &Source::Solid(color.into()),
-                &StrokeStyle {
-                    width: 2.0,
-                    cap: LineCap::Round,
-                    join: LineJoin::Round,
-                    ..Default::default()
-                },
                 &DrawOptions::new(),
             );
         }
@@ -570,7 +629,7 @@ impl Renderer {
             Status::Critical(_) => self.color_schema.status_critical,
         };
 
-        let font_size = ((area.height - 4) * 72 / 96) as f32;
+        let font_size = STATUS_FONT;
         let text_width = self.text_width(&status_text, font_size);
         let box_width = (text_width + 16_f32).max(55_f32).round();
         self.dt.fill_rect(
@@ -587,53 +646,169 @@ impl Renderer {
             &status_text,
             Point::new(
                 area.left as f32 + ((box_width - text_width) / 2_f32).round(),
-                (area.top + area.height / 2 + 5) as f32,
+                (area.top + area.height / 2 + 4) as f32,
             ),
             &Source::Solid(self.color_schema.text_light.into()),
             &DrawOptions::new(),
         );
 
-        let pnl = to_fixed_string(trader.get_pnl().to_f64().unwrap(), 8);
-        let commission = trader.get_commission();
-        let commission = if commission > Decimal::ZERO {
-            to_fixed_string(-commission.to_f64().unwrap(), 8)
-        } else {
-            "".to_string()
-        };
+        let baseline = (area.top + area.height / 2 + 4) as f32;
+        let gap = 16_f32;
 
-        let left_text = format!(
-            "<{} X {}> {} LOTS | {} ORDERS | PNL {} {}",
-            trader.size_quote,
-            trader.get_size_multiplier(),
-            trader.get_lots(),
-            trader.get_open_orders().len(),
-            pnl,
-            commission,
-        );
+        // Clock on the right.
+        let clock = Utc::now().format("%H:%M:%S UTC").to_string();
+        let clock_width = self.text_width(&clock, font_size);
+        let clock_left = (area.left + area.width) as f32 - clock_width - 8_f32;
         self.dt.draw_text(
             &self.font,
             font_size,
-            &left_text,
-            Point::new(
-                area.left as f32 + box_width + 5_f32,
-                (area.top + area.height / 2 + 5) as f32,
-            ),
-            &Source::Solid(self.color_schema.text_light.into()),
+            &clock,
+            Point::new(clock_left, baseline),
+            &Source::Solid(self.color_schema.crosshair.into()),
             &DrawOptions::new(),
         );
 
-        let now = Utc::now();
-        self.dt.draw_text(
-            &self.font,
-            ((area.height - 4) * 72 / 96) as f32,
-            &now.format("%H:%M:%S").to_string(),
-            Point::new(
-                (area.left + area.width - 75) as f32,
-                (area.top + area.height / 2 + 5) as f32,
+        // Segments between the status box and the clock, dropped lowest priority first
+        // (bigger number) when they don't fit.
+        let segments = self.status_segments(trader);
+        let widths: Vec<f32> = segments
+            .iter()
+            .map(|(_, spans)| {
+                spans
+                    .iter()
+                    .map(|(text, _)| self.text_width(text, font_size))
+                    .sum()
+            })
+            .collect();
+        let left = area.left as f32 + box_width + 10_f32;
+        let available = clock_left - gap - left;
+        let mut shown = vec![true; segments.len()];
+        let total = |shown: &[bool]| -> f32 {
+            let n = shown.iter().filter(|&&s| s).count() as f32;
+            widths
+                .iter()
+                .zip(shown)
+                .filter(|(_, s)| **s)
+                .map(|(w, _)| *w)
+                .sum::<f32>()
+                + gap * (n - 1_f32).max(0_f32)
+        };
+        let mut by_priority: Vec<usize> = (0..segments.len()).collect();
+        by_priority.sort_by_key(|&i| std::cmp::Reverse(segments[i].0));
+        for i in by_priority {
+            if total(&shown) <= available {
+                break;
+            }
+            shown[i] = false;
+        }
+
+        let mut x = left;
+        let mut first = true;
+        for ((_, spans), _) in segments.iter().zip(&shown).filter(|(_, s)| **s) {
+            if !first {
+                self.dt.fill_rect(
+                    (x - gap / 2_f32).round(),
+                    (area.top + 5) as f32,
+                    1_f32,
+                    (area.height - 10) as f32,
+                    &Source::Solid(self.color_schema.border.into()),
+                    &DrawOptions::new(),
+                );
+            }
+            first = false;
+            for (text, color) in spans {
+                self.dt.draw_text(
+                    &self.font,
+                    font_size,
+                    text,
+                    Point::new(x, baseline),
+                    &Source::Solid((*color).into()),
+                    &DrawOptions::new(),
+                );
+                x += self.text_width(text, font_size);
+            }
+            x += gap;
+        }
+    }
+
+    /// Status bar segments as (drop priority, coloured spans). Priority 0 is never dropped.
+    fn status_segments(&self, trader: &Trader) -> Vec<(u8, Vec<Span>)> {
+        let cs = &self.color_schema;
+        let label = cs.crosshair;
+        let value = cs.text_light;
+        let pnl_color = |v: Decimal| {
+            if v > Decimal::ZERO {
+                cs.bullish_candle
+            } else if v < Decimal::ZERO {
+                cs.bearish_candle
+            } else {
+                value
+            }
+        };
+
+        let position = trader.get_position();
+        let lots = trader.get_lots().abs();
+        let lots = if lots >= 1.0 {
+            lots.to_string()
+        } else {
+            "<1".to_string()
+        };
+        let side = if position > Decimal::ZERO {
+            (format!("LONG {}", lots), cs.bullish_candle)
+        } else if position < Decimal::ZERO {
+            (format!("SHORT {}", lots), cs.bearish_candle)
+        } else {
+            ("FLAT".to_string(), label)
+        };
+
+        let pnl = trader.get_pnl();
+        let fee = trader.get_commission();
+        let fee_text = if fee.is_zero() {
+            "0.00".to_string()
+        } else {
+            signed(-fee, 2)
+        };
+        let multiplier = trader.get_size_multiplier();
+        // A raised multiplier stands out so a bigger order is never a surprise.
+        let multiplier_color = if multiplier > 1 {
+            cs.status_warning
+        } else {
+            value
+        };
+
+        let mut segments = vec![
+            (0, vec![side]),
+            (
+                2,
+                vec![
+                    ("LOT ".to_string(), label),
+                    (trader.size_quote.normalize().to_string(), value),
+                    (format!(" x{}", multiplier), multiplier_color),
+                ],
             ),
-            &Source::Solid(self.color_schema.text_light.into()),
-            &DrawOptions::new(),
-        );
+            (
+                0,
+                vec![
+                    ("PNL ".to_string(), label),
+                    (signed(pnl, 2), pnl_color(pnl)),
+                ],
+            ),
+            (1, vec![("fee ".to_string(), label), (fee_text, value)]),
+        ];
+
+        if let (Some(bid), Some(ask)) = (trader.bid, trader.ask) {
+            segments.push((
+                3,
+                vec![
+                    (format_price(bid, self.tick_size), cs.bullish_candle),
+                    (" / ".to_string(), label),
+                    (format_price(ask, self.tick_size), cs.bearish_candle),
+                    ("  spr ".to_string(), label),
+                    (format_price(ask - bid, self.tick_size), value),
+                ],
+            ));
+        }
+        segments
     }
 
     fn draw_order_flow(&mut self, order_flow_state: &OrderFlowState) {
@@ -1305,6 +1480,7 @@ impl Renderer {
     ) -> &[u32] {
         let mut frame = std::mem::replace(&mut self.frame, DrawTarget::new(0, 0));
         frame.get_data_mut().copy_from_slice(self.dt.get_data());
+        self.draw_position(&mut frame, trader);
         if let Some(y) = mouse_y {
             self.draw_cursor(&mut frame, trader, y, ctrl, shift);
         }
@@ -1316,6 +1492,139 @@ impl Renderer {
         }
         self.frame = frame;
         self.frame.get_data()
+    }
+
+    /// The average entry line with its unrealised PnL, and a tag for each open order.
+    /// Tags sit at the left edge of the chart, spread apart when orders are close
+    /// together, with a line across the chart to the order's price on the axis.
+    fn draw_position(&self, dt: &mut DrawTarget, trader: &Trader) {
+        struct Tag {
+            y: f32,
+            text: String,
+            color: Color,
+            /// Stops: outlined tag and dashed line, like their line on the axis.
+            stop: bool,
+            /// Line colour across the chart.
+            line: Color,
+        }
+
+        let cs = &self.color_schema;
+        let area = self.layout.candles_area;
+        let axis = self.layout.orders_area;
+        let top = area.top as f32;
+        let bottom = (area.top + area.height - self.layout.volume_height - 24) as f32;
+        let mut tags = Vec::new();
+
+        if let Some(entry) = trader.get_average_entry() {
+            let pnl = trader.get_unrealized_pnl();
+            let color = match pnl {
+                Some(p) if p > Decimal::ZERO => cs.bid_bar,
+                Some(p) if p < Decimal::ZERO => cs.ask_bar,
+                _ => cs.crosshair,
+            };
+            let mut text = format!("ENTRY {}", format_price(entry, self.tick_size));
+            if let Some(pnl) = pnl {
+                text = format!("{}  {}", text, signed(pnl, 2));
+                if let Some(ticks) = trader.get_unrealized_ticks() {
+                    let with_ticks = format!("{}  {}t", text, signed(ticks, 0));
+                    if self.text_width(&with_ticks, LABEL_FONT) <= area.width as f32 / 2_f32 {
+                        text = with_ticks;
+                    }
+                }
+            }
+            tags.push(Tag {
+                y: self.price_to_px(entry) as f32 + 0.5,
+                text,
+                color,
+                stop: false,
+                line: color,
+            });
+        }
+
+        for order in trader.get_open_orders() {
+            let color = match order.order_side {
+                OrderSide::Buy => cs.bid_bar,
+                OrderSide::Sell => cs.ask_bar,
+            };
+            tags.push(Tag {
+                y: self.price_to_px(order.price) as f32 + 0.5,
+                text: order_tag(order),
+                color,
+                stop: order.order_type == OrderType::Stop,
+                line: color.with_alpha(110),
+            });
+        }
+
+        let wanted: Vec<f32> = tags.iter().map(|t| t.y - LABEL_HEIGHT / 2_f32).collect();
+        let tops = stack_labels(&wanted, LABEL_HEIGHT, top, bottom);
+        let left = area.left as f32 + 4_f32;
+        let line_end = (axis.left + axis.width / 2) as f32 - 1_f32;
+        for (tag, label_top) in tags.iter().zip(tops) {
+            let label_top = label_top.round();
+            let width = (self.text_width(&tag.text, LABEL_FONT) + 10_f32).round();
+            let right = left + width;
+            let mid = label_top + LABEL_HEIGHT / 2_f32;
+
+            // Off-screen prices keep their tag pinned at the edge, without a line.
+            if tag.y >= top && tag.y < bottom {
+                let mut pb = PathBuilder::new();
+                pb.move_to(right, mid);
+                if (mid - tag.y).abs() > 1_f32 {
+                    // Moved off its line: step back to the price.
+                    pb.line_to(right + 8_f32, tag.y);
+                }
+                pb.line_to(line_end, tag.y);
+                dt.stroke(
+                    &pb.finish(),
+                    &Source::Solid(tag.line.into()),
+                    &StrokeStyle {
+                        width: 1.0,
+                        cap: LineCap::Butt,
+                        dash_array: if tag.stop { vec![3.0, 3.0] } else { Vec::new() },
+                        ..Default::default()
+                    },
+                    &DrawOptions::new(),
+                );
+            }
+
+            if tag.stop {
+                self.draw_label(
+                    dt,
+                    &tag.text,
+                    left,
+                    label_top,
+                    width,
+                    cs.background,
+                    tag.color,
+                );
+                let mut pb = PathBuilder::new();
+                pb.rect(
+                    left + 0.5,
+                    label_top + 0.5,
+                    width - 1_f32,
+                    LABEL_HEIGHT - 1_f32,
+                );
+                dt.stroke(
+                    &pb.finish(),
+                    &Source::Solid(tag.color.into()),
+                    &StrokeStyle {
+                        width: 1.0,
+                        ..Default::default()
+                    },
+                    &DrawOptions::new(),
+                );
+            } else {
+                self.draw_label(
+                    dt,
+                    &tag.text,
+                    left,
+                    label_top,
+                    width,
+                    tag.color,
+                    cs.background,
+                );
+            }
+        }
     }
 
     fn draw_cursor(&self, dt: &mut DrawTarget, trader: &Trader, y: i32, ctrl: bool, shift: bool) {
@@ -1617,5 +1926,49 @@ mod tests {
         assert_eq!(format_price(dec("100.26"), dec("0.10")), "100.3");
         assert_eq!(format_price(dec("100"), dec("0.01")), "100.00");
         assert_eq!(format_price(dec("12345.6"), dec("1")), "12346");
+    }
+
+    #[test]
+    fn order_tag_shows_type_side_and_remaining_quantity() {
+        use crate::models::OrderStatus;
+        use crate::models::orders::tests::order;
+        let mut o = order("1", OrderSide::Buy, OrderStatus::Pending, "0", false);
+        o.quantity = dec("0.0120");
+        assert_eq!(order_tag(&o), "LMT BUY 0.012");
+        o.order_type = OrderType::Stop;
+        o.order_side = OrderSide::Sell;
+        o.executed_quantity = dec("0.002");
+        assert_eq!(order_tag(&o), "STP SELL 0.01");
+    }
+
+    #[test]
+    fn stack_labels_keeps_far_apart_labels_in_place() {
+        assert_eq!(
+            stack_labels(&[100.0, 10.0], 16.0, 0.0, 500.0),
+            vec![100.0, 10.0]
+        );
+    }
+
+    #[test]
+    fn stack_labels_spreads_close_labels() {
+        assert_eq!(
+            stack_labels(&[100.0, 104.0, 98.0], 16.0, 0.0, 500.0),
+            vec![114.0, 130.0, 98.0]
+        );
+    }
+
+    #[test]
+    fn stack_labels_stay_inside_bounds() {
+        assert_eq!(
+            stack_labels(&[-50.0, 495.0, 490.0], 16.0, 0.0, 500.0),
+            vec![0.0, 484.0, 468.0]
+        );
+    }
+
+    #[test]
+    fn signed_always_has_a_sign() {
+        assert_eq!(signed(dec("12.3"), 2), "+12.30");
+        assert_eq!(signed(dec("-0.404"), 2), "-0.40");
+        assert_eq!(signed(dec("-0.001"), 2), "+0.00");
     }
 }

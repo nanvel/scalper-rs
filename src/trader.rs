@@ -198,6 +198,45 @@ impl Trader {
         self.orders.get(id)
     }
 
+    /// Signed position in base currency: positive when long, negative when short.
+    pub fn get_position(&self) -> Decimal {
+        self.orders.base_balance()
+    }
+
+    /// Average entry price of the open position, or `None` when flat.
+    pub fn get_average_entry(&self) -> Option<Decimal> {
+        self.orders.average_entry()
+    }
+
+    /// Price the open position would close at now: the bid for a long, the ask for a short.
+    fn exit_price(&self) -> Option<Decimal> {
+        let position = self.get_position();
+        if position > Decimal::ZERO {
+            self.bid
+        } else if position < Decimal::ZERO {
+            self.ask
+        } else {
+            None
+        }
+    }
+
+    /// Unrealised PnL of the open position in quote currency, valued at the exit price.
+    pub fn get_unrealized_pnl(&self) -> Option<Decimal> {
+        let entry = self.get_average_entry()?;
+        Some((self.exit_price()? - entry) * self.get_position())
+    }
+
+    /// Unrealised PnL of the open position in ticks of price movement.
+    pub fn get_unrealized_ticks(&self) -> Option<Decimal> {
+        let entry = self.get_average_entry()?;
+        let ticks = (self.exit_price()? - entry) / self.symbol.tick_size;
+        Some(if self.get_position() < Decimal::ZERO {
+            -ticks
+        } else {
+            ticks
+        })
+    }
+
     pub fn get_last_closed_order(&self) -> Option<&Order> {
         self.orders.last_closed()
     }
@@ -267,6 +306,24 @@ mod tests {
             step_size: dec("0.001"),
             min_notional: dec("5"),
         }
+    }
+
+    fn trader_with_fills(fills: &[(OrderSide, &str, &str)]) -> Trader {
+        let mut t = Trader::new(symbol(), Orders::new(), [1, 2, 3, 4], dec("100"), None);
+        for (i, (side, qty, price)) in fills.iter().enumerate() {
+            let mut o = order(
+                &format!("f{}", i),
+                side.clone(),
+                OrderStatus::Filled,
+                qty,
+                false,
+            );
+            o.quantity = dec(qty);
+            o.average_price = dec(price);
+            o.timestamp = crate::models::Timestamp::from_seconds(i as u64);
+            t.consume_order(o);
+        }
+        t
     }
 
     fn trader_with(fills: &[(OrderSide, &str)]) -> Trader {
@@ -352,5 +409,40 @@ mod tests {
         assert_eq!(t.get_lots(), 1.0);
         t.set_market(Some(dec("200")), Some(dec("201")), true);
         assert_eq!(t.get_lots(), 2.0);
+    }
+
+    #[test]
+    fn flat_has_no_entry_or_unrealized_pnl() {
+        let t = trader_with(&[]);
+        assert_eq!(t.get_position(), Decimal::ZERO);
+        assert_eq!(t.get_average_entry(), None);
+        assert_eq!(t.get_unrealized_pnl(), None);
+        assert_eq!(t.get_unrealized_ticks(), None);
+    }
+
+    #[test]
+    fn long_unrealized_pnl_uses_bid() {
+        let mut t =
+            trader_with_fills(&[(OrderSide::Buy, "1", "100"), (OrderSide::Buy, "1", "102")]);
+        t.set_market(Some(dec("103")), Some(dec("103.1")), true);
+        assert_eq!(t.get_average_entry(), Some(dec("101")));
+        assert_eq!(t.get_unrealized_pnl(), Some(dec("4")));
+        assert_eq!(t.get_unrealized_ticks(), Some(dec("20")));
+    }
+
+    #[test]
+    fn short_unrealized_pnl_uses_ask() {
+        let mut t = trader_with_fills(&[(OrderSide::Sell, "2", "100")]);
+        t.set_market(Some(dec("100.9")), Some(dec("101")), true);
+        assert_eq!(t.get_position(), dec("-2"));
+        assert_eq!(t.get_unrealized_pnl(), Some(dec("-2")));
+        assert_eq!(t.get_unrealized_ticks(), Some(dec("-10")));
+    }
+
+    #[test]
+    fn unrealized_pnl_needs_market_data() {
+        let t = trader_with_fills(&[(OrderSide::Buy, "1", "100")]);
+        assert_eq!(t.get_average_entry(), Some(dec("100")));
+        assert_eq!(t.get_unrealized_pnl(), None);
     }
 }
