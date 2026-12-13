@@ -32,7 +32,7 @@ impl CursorAction {
     }
 }
 
-/// Mirrors the click handling in main.rs. The order side comes from `Trader::limit` /
+/// Mirrors the click handling in app.rs (`Input::read`, `App::apply`). The order side comes from `Trader::limit` /
 /// `Trader::stop` themselves, so the preview cannot disagree with the order that is sent.
 pub(crate) fn cursor_action(
     trader: &Trader,
