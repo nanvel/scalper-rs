@@ -128,7 +128,8 @@ impl BinanceSpotExchange {
         candles_limit: usize,
         logs_sender: Sender<Log>,
     ) -> Self {
-        let client = Arc::new(BinanceClient::new(venue, symbol.clone()));
+        let runner = StreamRunner::new();
+        let client = Arc::new(BinanceClient::new(venue, symbol.clone(), runner.handle()));
 
         Self {
             name: venue.name(),
@@ -137,7 +138,7 @@ impl BinanceSpotExchange {
             logs_sender,
             shared_candles_state: None,
             client,
-            runner: StreamRunner::default(),
+            runner,
         }
     }
 }

@@ -218,11 +218,13 @@ impl BinanceUSDFuturesExchange {
         secret_key: Option<String>,
         fees: Fees,
     ) -> Self {
+        let runner = StreamRunner::new();
         let client = Arc::new(BinanceClient::new(
             symbol.clone(),
             access_key.clone(),
             secret_key.clone(),
             fees,
+            runner.handle(),
         ));
 
         Self {
@@ -233,7 +235,7 @@ impl BinanceUSDFuturesExchange {
             orders_sender,
             shared_candles_state: None,
             client,
-            runner: StreamRunner::default(),
+            runner,
             pending: PendingTasks::default(),
         }
     }

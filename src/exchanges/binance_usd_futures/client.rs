@@ -8,7 +8,7 @@ use reqwest::Method;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use tokio::runtime::Runtime;
+use tokio::runtime::Handle;
 
 const BASE_URL: &str = "https://fapi.binance.com";
 /// Milliseconds a signed request stays valid after its timestamp.
@@ -90,7 +90,8 @@ pub struct BinanceClient {
     access_key: Option<String>,
     secret_key: Option<String>,
     fees: Fees,
-    runtime: Runtime,
+    /// The exchange's runtime, for the blocking wrappers.
+    runtime: Handle,
 }
 
 impl BinanceClient {
@@ -99,13 +100,14 @@ impl BinanceClient {
         access_key: Option<String>,
         secret_key: Option<String>,
         fees: Fees,
+        runtime: Handle,
     ) -> Self {
         Self {
             fees,
             rest: BinanceRest::new(BASE_URL, "/fapi/v1", symbol),
             access_key,
             secret_key,
-            runtime: Runtime::new().expect("Failed to create BinanceClient Tokio runtime"),
+            runtime,
         }
     }
 
@@ -658,6 +660,7 @@ mod tests {
 
     #[test]
     fn signed_url_appends_recv_window_timestamp_and_signature() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
         let client = BinanceClient::new(
             "BTCUSDT".to_string(),
             Some("key".to_string()),
@@ -666,6 +669,7 @@ mod tests {
                 maker: Decimal::ZERO,
                 taker: Decimal::ZERO,
             },
+            runtime.handle().clone(),
         );
         let url = client
             .signed_url("/fapi/v1/order", vec![("symbol", "BTCUSDT".to_string())])

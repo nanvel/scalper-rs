@@ -1,24 +1,25 @@
 use crate::exchanges::binance_base::errors::Result;
 use crate::exchanges::binance_base::rest::BinanceRest;
 use crate::models::{Candle, Symbol};
-use tokio::runtime::Runtime;
+use tokio::runtime::Handle;
 
 use super::venue::SpotVenue;
 
 pub struct BinanceClient {
     rest: BinanceRest,
     venue: SpotVenue,
-    runtime: Runtime,
+    /// The exchange's runtime, for the blocking wrappers.
+    runtime: Handle,
 }
 
 // https://developers.binance.com/docs/binance-spot-api-docs/rest-api/general-endpoints#exchange-information
 // https://docs.binance.us/#exchange-information
 impl BinanceClient {
-    pub fn new(venue: SpotVenue, symbol: String) -> Self {
+    pub fn new(venue: SpotVenue, symbol: String, runtime: Handle) -> Self {
         Self {
             rest: BinanceRest::new(venue.rest_url(), "/api/v3", symbol),
             venue,
-            runtime: Runtime::new().expect("Failed to create BinanceClient Tokio runtime"),
+            runtime,
         }
     }
 
