@@ -22,9 +22,10 @@ pub async fn start_market_stream(
     let mut stream = MarketStream::new(
         SequenceMode::Futures,
         client
+            .rest()
             .get_candles("1m", MarketStream::CANDLES_1M_LIMIT)
             .await?,
-        client.get_depth(dom_limit).await?,
+        client.rest().get_depth(dom_limit).await?,
         shared_candles_state,
         shared_dom_state,
         shared_order_flow_state,

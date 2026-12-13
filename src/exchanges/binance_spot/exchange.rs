@@ -3,6 +3,7 @@ use super::market_stream::start_market_stream;
 use super::venue::SpotVenue;
 use crate::exchanges::base::exchange::Exchange;
 use crate::exchanges::base::runner::StreamRunner;
+use crate::exchanges::binance_base::klines::interval_str;
 use crate::models::{
     Interval, Log, LogLevel, NewOrder, Order, SharedCandlesState, SharedState, Symbol,
 };
@@ -138,14 +139,5 @@ impl BinanceSpotExchange {
             client,
             runner: StreamRunner::default(),
         }
-    }
-}
-
-fn interval_str(interval: Interval) -> &'static str {
-    match interval {
-        Interval::M1 => "1m",
-        Interval::M5 => "5m",
-        Interval::M15 => "15m",
-        Interval::H1 => "1h",
     }
 }

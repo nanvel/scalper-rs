@@ -5,6 +5,7 @@ use super::orders_stream::start_orders_stream;
 use crate::exchanges::base::exchange::Exchange;
 use crate::exchanges::base::pending::PendingTasks;
 use crate::exchanges::base::runner::StreamRunner;
+use crate::exchanges::binance_base::klines::interval_str;
 use crate::models::{
     Interval, Log, LogLevel, NewOrder, Order, OrderType, SharedCandlesState, SharedState, Symbol,
 };
@@ -235,14 +236,5 @@ impl BinanceUSDFuturesExchange {
             runner: StreamRunner::default(),
             pending: PendingTasks::default(),
         }
-    }
-}
-
-fn interval_str(interval: Interval) -> &'static str {
-    match interval {
-        Interval::M1 => "1m",
-        Interval::M5 => "5m",
-        Interval::M15 => "15m",
-        Interval::H1 => "1h",
     }
 }

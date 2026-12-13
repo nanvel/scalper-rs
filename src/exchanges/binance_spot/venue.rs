@@ -27,3 +27,18 @@ impl SpotVenue {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::SpotVenue;
+
+    #[test]
+    fn venue_urls() {
+        assert_eq!(SpotVenue::Global.name(), "Binance Spot");
+        assert_eq!(SpotVenue::Us.name(), "Binance.US Spot");
+        assert_eq!(SpotVenue::Global.rest_url(), "https://api.binance.com");
+        assert_eq!(SpotVenue::Us.rest_url(), "https://api.binance.us");
+        assert_eq!(SpotVenue::Global.ws_url(), "wss://stream.binance.com:9443");
+        assert_eq!(SpotVenue::Us.ws_url(), "wss://stream.binance.us:9443");
+    }
+}

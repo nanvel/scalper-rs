@@ -1,20 +1,13 @@
-use crate::exchanges::base::http_client;
-use crate::exchanges::binance_base::errors::{BinanceError, Result};
-use crate::exchanges::binance_base::klines::parse_kline_rows;
-use crate::exchanges::binance_base::market_stream::DepthSnapshot;
+use crate::exchanges::binance_base::errors::Result;
+use crate::exchanges::binance_base::rest::BinanceRest;
 use crate::models::{Candle, Symbol};
-use reqwest::{Client, Response};
-use rust_decimal::Decimal;
-use serde::Deserialize;
-use serde::de::DeserializeOwned;
 use tokio::runtime::Runtime;
 
 use super::venue::SpotVenue;
 
 pub struct BinanceClient {
-    client: Client,
+    rest: BinanceRest,
     venue: SpotVenue,
-    symbol: String,
     runtime: Runtime,
 }
 
@@ -23,9 +16,8 @@ pub struct BinanceClient {
 impl BinanceClient {
     pub fn new(venue: SpotVenue, symbol: String) -> Self {
         Self {
-            client: http_client(),
+            rest: BinanceRest::new(venue.rest_url(), "/api/v3", symbol),
             venue,
-            symbol,
             runtime: Runtime::new().expect("Failed to create BinanceClient Tokio runtime"),
         }
     }
@@ -34,201 +26,23 @@ impl BinanceClient {
         self.venue
     }
 
-    async fn handle_response<T: DeserializeOwned>(&self, response: Response) -> Result<T> {
-        let status = response.status();
-        let text = response.text().await?;
-
-        if status.is_success() {
-            serde_json::from_str(&text).map_err(|e| {
-                BinanceError::ParseError(format!("Failed to parse response: {}. Body: {}", e, text))
-            })
-        } else {
-            if let Ok(api_error) = serde_json::from_str::<ApiError>(&text) {
-                Err(BinanceError::ApiError {
-                    code: api_error.code,
-                    msg: api_error.msg,
-                })
-            } else {
-                Err(BinanceError::ApiError {
-                    code: status.as_u16() as i32,
-                    msg: text,
-                })
-            }
-        }
+    pub fn rest(&self) -> &BinanceRest {
+        &self.rest
     }
 
-    async fn get_public<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Option<&[(&str, &str)]>,
-    ) -> Result<T> {
-        let mut url = format!("{}{}", self.venue.rest_url(), endpoint);
-
-        if let Some(params) = params {
-            let query = params
-                .iter()
-                .map(|(k, v)| format!("{}={}", k, v))
-                .collect::<Vec<_>>()
-                .join("&");
-            url.push_str(&format!("?{}", query));
-        }
-
-        let response = self.client.get(&url).send().await?;
-        self.handle_response(response).await
-    }
-
-    // === Public API endpoints ===
-
+    /// Unparsable filters stay zero; `Symbol::validate` rejects them.
     pub async fn get_symbol(&self) -> Result<Symbol> {
-        let params: Vec<(&str, &str)> = vec![("symbol", self.symbol.as_str())];
-        let exchange_info: ExchangeInfo = self
-            .get_public("/api/v3/exchangeInfo", Some(&params))
-            .await?;
-        for sym in exchange_info.symbols {
-            if sym.symbol.eq_ignore_ascii_case(&self.symbol) {
-                return Ok(symbol_from_info(&self.symbol, sym));
-            }
-        }
-        Err(BinanceError::ParseError("Symbol not found".to_string()))
+        let params: Vec<(&str, &str)> = vec![("symbol", self.rest.symbol())];
+        let info = self.rest.get_symbol_info(Some(&params)).await?;
+        info.to_symbol(self.rest.symbol(), |_, v| Ok(v.parse().unwrap_or_default()))
     }
 
     pub fn get_symbol_sync(&self) -> Result<Symbol> {
         self.runtime.block_on(self.get_symbol())
     }
 
-    pub async fn get_candles(&self, interval: &str, limit: usize) -> Result<Vec<Candle>> {
-        let limit_str = limit.to_string();
-        let params: Vec<(&str, &str)> = vec![
-            ("symbol", self.symbol.as_str()),
-            ("interval", interval),
-            ("limit", limit_str.as_str()),
-        ];
-        let data: Vec<serde_json::Value> = self.get_public("/api/v3/klines", Some(&params)).await?;
-
-        parse_kline_rows(&data)
-    }
-
     pub fn get_candles_sync(&self, interval: &str, limit: usize) -> Result<Vec<Candle>> {
-        self.runtime.block_on(self.get_candles(interval, limit))
-    }
-
-    pub async fn get_depth(&self, limit: usize) -> Result<DepthSnapshot> {
-        let limit_str = limit.to_string();
-        let params: Vec<(&str, &str)> = vec![
-            ("symbol", self.symbol.as_str()),
-            ("limit", limit_str.as_str()),
-        ];
-
-        let result: DepthSnapshot = self.get_public("/api/v3/depth", Some(&params)).await?;
-
-        Ok(result)
-    }
-}
-
-/// Builds a `Symbol` from exchange info. Unparsable or missing filters stay zero.
-fn symbol_from_info(slug: &str, info: SymbolInfo) -> Symbol {
-    let mut symbol = Symbol {
-        slug: slug.to_string(),
-        tick_size: Decimal::ZERO,
-        step_size: Decimal::ZERO,
-        min_notional: Decimal::ZERO,
-    };
-    for filter in info.filters {
-        match filter {
-            Filter::Price { tick_size } => {
-                symbol.tick_size = tick_size.parse().unwrap_or_default();
-            }
-            Filter::MinNotional { min_notional } => {
-                symbol.min_notional = min_notional.parse().unwrap_or_default();
-            }
-            Filter::LotSize { step_size } => {
-                symbol.step_size = step_size.parse().unwrap_or_default();
-            }
-            Filter::Other => {}
-        }
-    }
-    symbol
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct ApiError {
-    pub code: i32,
-    pub msg: String,
-}
-
-#[derive(Deserialize)]
-pub struct ExchangeInfo {
-    pub symbols: Vec<SymbolInfo>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SymbolInfo {
-    pub symbol: String,
-    pub filters: Vec<Filter>,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "filterType")]
-pub enum Filter {
-    #[serde(rename = "PRICE_FILTER")]
-    Price {
-        #[serde(rename = "tickSize")]
-        tick_size: String,
-    },
-    #[serde(rename = "NOTIONAL", alias = "MIN_NOTIONAL")]
-    MinNotional {
-        #[serde(rename = "minNotional")]
-        min_notional: String,
-    },
-    #[serde(rename = "LOT_SIZE")]
-    LotSize {
-        #[serde(rename = "stepSize")]
-        step_size: String,
-    },
-    #[serde(other)]
-    Other,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::exchanges::binance_spot::venue::SpotVenue;
-    use std::str::FromStr;
-
-    fn info(filter_type: &str) -> SymbolInfo {
-        serde_json::from_value(serde_json::json!({
-            "symbol": "BTCUSDT",
-            "filters": [
-                {"filterType": "PRICE_FILTER", "tickSize": "0.01"},
-                {"filterType": "LOT_SIZE", "stepSize": "0.00001"},
-                {"filterType": filter_type, "minNotional": "5.00"}
-            ]
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn parses_notional_filter() {
-        let s = symbol_from_info("BTCUSDT", info("NOTIONAL"));
-        assert_eq!(s.min_notional, Decimal::from(5));
-        assert_eq!(s.tick_size, Decimal::from_str("0.01").unwrap());
-        assert_eq!(s.step_size, Decimal::from_str("0.00001").unwrap());
-    }
-
-    #[test]
-    fn parses_min_notional_filter() {
-        let s = symbol_from_info("BTCUSDT", info("MIN_NOTIONAL"));
-        assert_eq!(s.min_notional, Decimal::from(5));
-    }
-
-    #[test]
-    fn venue_urls() {
-        assert_eq!(SpotVenue::Global.name(), "Binance Spot");
-        assert_eq!(SpotVenue::Us.name(), "Binance.US Spot");
-        assert_eq!(SpotVenue::Global.rest_url(), "https://api.binance.com");
-        assert_eq!(SpotVenue::Us.rest_url(), "https://api.binance.us");
-        assert_eq!(SpotVenue::Global.ws_url(), "wss://stream.binance.com:9443");
-        assert_eq!(SpotVenue::Us.ws_url(), "wss://stream.binance.us:9443");
+        self.runtime
+            .block_on(self.rest.get_candles(interval, limit))
     }
 }

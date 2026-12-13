@@ -1,12 +1,10 @@
-use crate::exchanges::base::http_client;
 use crate::exchanges::binance_base::auth::{build_signed_query, get_timestamp};
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
-use crate::exchanges::binance_base::klines::parse_kline_rows;
-use crate::exchanges::binance_base::market_stream::DepthSnapshot;
+use crate::exchanges::binance_base::rest::BinanceRest;
 use crate::models::{
     Candle, NewOrder, Order, OrderSide, OrderStatus, OrderType, Symbol, Timestamp,
 };
-use reqwest::{Client, Method, Response};
+use reqwest::Method;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -88,8 +86,7 @@ fn order_params(symbol: &str, order: &NewOrder) -> Result<Vec<(&'static str, Str
 }
 
 pub struct BinanceClient {
-    client: Client,
-    symbol: String,
+    rest: BinanceRest,
     access_key: Option<String>,
     secret_key: Option<String>,
     fees: Fees,
@@ -105,8 +102,7 @@ impl BinanceClient {
     ) -> Self {
         Self {
             fees,
-            client: http_client(),
-            symbol,
+            rest: BinanceRest::new(BASE_URL, "/fapi/v1", symbol),
             access_key,
             secret_key,
             runtime: Runtime::new().expect("Failed to create BinanceClient Tokio runtime"),
@@ -117,51 +113,12 @@ impl BinanceClient {
         &self.fees
     }
 
+    pub fn rest(&self) -> &BinanceRest {
+        &self.rest
+    }
+
     pub fn has_auth(&self) -> bool {
         self.access_key.is_some() && self.secret_key.is_some()
-    }
-
-    async fn handle_response<T: DeserializeOwned>(&self, response: Response) -> Result<T> {
-        let status = response.status();
-        let text = response.text().await?;
-
-        if status.is_success() {
-            serde_json::from_str(&text).map_err(|e| {
-                BinanceError::ParseError(format!("Failed to parse response: {}. Body: {}", e, text))
-            })
-        } else {
-            if let Ok(api_error) = serde_json::from_str::<ApiError>(&text) {
-                Err(BinanceError::ApiError {
-                    code: api_error.code,
-                    msg: api_error.msg,
-                })
-            } else {
-                Err(BinanceError::ApiError {
-                    code: status.as_u16() as i32,
-                    msg: text,
-                })
-            }
-        }
-    }
-
-    async fn get_public<T: DeserializeOwned>(
-        &self,
-        endpoint: &str,
-        params: Option<&[(&str, &str)]>,
-    ) -> Result<T> {
-        let mut url = format!("{}{}", BASE_URL, endpoint);
-
-        if let Some(params) = params {
-            let query = params
-                .iter()
-                .map(|(k, v)| format!("{}={}", k, v))
-                .collect::<Vec<_>>()
-                .join("&");
-            url.push_str(&format!("?{}", query));
-        }
-
-        let response = self.client.get(&url).send().await?;
-        self.handle_response(response).await
     }
 
     /// Builds a signed URL: params, then `recvWindow` and `timestamp`, then the signature.
@@ -179,7 +136,7 @@ impl BinanceClient {
             all_params.iter().map(|(k, v)| (*k, v.as_str())).collect();
 
         let query = build_signed_query(&params_ref, secret_key);
-        Ok(format!("{}{}?{}", BASE_URL, endpoint, query))
+        Ok(format!("{}{}?{}", self.rest.base_url(), endpoint, query))
     }
 
     async fn send_signed<T: DeserializeOwned>(
@@ -194,87 +151,33 @@ impl BinanceClient {
             .ok_or_else(|| BinanceError::AuthError("API key not set".to_string()))?;
         let url = self.signed_url(endpoint, params)?;
 
-        let response = self
-            .client
-            .request(method, &url)
-            .header("X-MBX-APIKEY", access_key)
-            .send()
-            .await?;
-
-        self.handle_response(response).await
+        self.rest
+            .send(|c| c.request(method, &url).header("X-MBX-APIKEY", access_key))
+            .await
     }
 
     // === Public API endpoints ===
 
+    /// Unparsable filters fail the whole symbol.
     pub async fn get_symbol(&self) -> Result<Symbol> {
-        let exchange_info: ExchangeInfo = self.get_public("/fapi/v1/exchangeInfo", None).await?;
-        for sym in exchange_info.symbols {
-            if sym.symbol.eq_ignore_ascii_case(&self.symbol) {
-                let mut t_s = Decimal::ZERO;
-                let mut s_s = Decimal::ZERO;
-                let mut m_n = Decimal::ZERO;
-                for filter in sym.filters {
-                    match filter {
-                        Filter::Price { tick_size } => {
-                            t_s = parse_filter("tick_size", &tick_size)?;
-                        }
-                        Filter::MinNotional { notional } => {
-                            m_n = parse_filter("notional", &notional)?;
-                        }
-                        Filter::LotSize { step_size } => {
-                            s_s = parse_filter("step_size", &step_size)?;
-                        }
-                        _ => {}
-                    }
-                }
-                return Ok(Symbol {
-                    slug: self.symbol.clone(),
-                    tick_size: t_s,
-                    step_size: s_s,
-                    min_notional: m_n,
-                });
-            }
-        }
-        Err(BinanceError::ParseError("Symbol not found".to_string()))
+        let info = self.rest.get_symbol_info(None).await?;
+        info.to_symbol(self.rest.symbol(), parse_filter)
     }
 
     pub fn get_symbol_sync(&self) -> Result<Symbol> {
         self.runtime.block_on(self.get_symbol())
     }
 
-    pub async fn get_candles(&self, interval: &str, limit: usize) -> Result<Vec<Candle>> {
-        let limit_str = limit.to_string();
-        let params: Vec<(&str, &str)> = vec![
-            ("symbol", self.symbol.as_str()),
-            ("interval", interval),
-            ("limit", limit_str.as_str()),
-        ];
-        let data: Vec<serde_json::Value> =
-            self.get_public("/fapi/v1/klines", Some(&params)).await?;
-
-        parse_kline_rows(&data)
-    }
-
     pub fn get_candles_sync(&self, interval: &str, limit: usize) -> Result<Vec<Candle>> {
-        self.runtime.block_on(self.get_candles(interval, limit))
-    }
-
-    pub async fn get_depth(&self, limit: usize) -> Result<DepthSnapshot> {
-        let limit_str = limit.to_string();
-        let params: Vec<(&str, &str)> = vec![
-            ("symbol", self.symbol.as_str()),
-            ("limit", limit_str.as_str()),
-        ];
-
-        let result: DepthSnapshot = self.get_public("/fapi/v1/depth", Some(&params)).await?;
-
-        Ok(result)
+        self.runtime
+            .block_on(self.rest.get_candles(interval, limit))
     }
 
     pub async fn get_open_interest(&self) -> Result<(Timestamp, Decimal)> {
-        let params: Vec<(&str, &str)> = vec![("symbol", self.symbol.as_str())];
+        let params: Vec<(&str, &str)> = vec![("symbol", self.rest.symbol())];
 
         let resp: OpenInterestCurrentEntry = self
+            .rest
             .get_public("/fapi/v1/openInterest", Some(&params))
             .await?;
 
@@ -286,12 +189,13 @@ impl BinanceClient {
 
     pub async fn get_open_interest_hist(&self) -> Result<Vec<(Timestamp, Decimal)>> {
         let params: Vec<(&str, &str)> = vec![
-            ("symbol", self.symbol.as_str()),
+            ("symbol", self.rest.symbol()),
             ("period", "5m"),
             ("limit", "500"),
         ];
 
         let resp: Vec<OpenInterestHistEntry> = self
+            .rest
             .get_public("/futures/data/openInterestHist", Some(&params))
             .await?;
 
@@ -312,7 +216,7 @@ impl BinanceClient {
 
     pub async fn get_order(&self, order_id: &str) -> Result<Order> {
         let params = vec![
-            ("symbol", self.symbol.clone()),
+            ("symbol", self.rest.symbol().to_string()),
             ("orderId", order_id.to_string()),
         ];
         let resp: BinanceOrder = self
@@ -359,7 +263,7 @@ impl BinanceClient {
     }
 
     pub async fn place_order(&self, order: NewOrder) -> Result<Order> {
-        let params = order_params(&self.symbol, &order)?;
+        let params = order_params(self.rest.symbol(), &order)?;
         let resp: BinanceOrder = self
             .send_signed(Method::POST, "/fapi/v1/order", params)
             .await?;
@@ -402,7 +306,7 @@ impl BinanceClient {
 
     pub async fn cancel_order(&self, order: &Order) -> Result<Order> {
         let params = vec![
-            ("symbol", self.symbol.clone()),
+            ("symbol", self.rest.symbol().to_string()),
             ("orderId", order.id.to_string()),
         ];
         let resp: BinanceOrder = self
@@ -457,7 +361,7 @@ impl BinanceClient {
 
         let params = vec![
             ("algoType", "CONDITIONAL".to_string()),
-            ("symbol", self.symbol.clone()),
+            ("symbol", self.rest.symbol().to_string()),
             ("side", order_side.to_string()),
             ("type", "STOP_MARKET".to_string()),
             ("quantity", order.quantity.to_string()),
@@ -494,7 +398,7 @@ impl BinanceClient {
             .ok_or_else(|| BinanceError::ParseError("Invalid algo order ID".to_string()))?;
 
         let params = vec![
-            ("symbol", self.symbol.clone()),
+            ("symbol", self.rest.symbol().to_string()),
             ("algoId", algo_id.to_string()),
         ];
         let _: BinanceCancelStopOrder = self
@@ -532,46 +436,6 @@ impl BinanceClient {
             .await?;
         Ok(())
     }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct ApiError {
-    pub code: i32,
-    pub msg: String,
-}
-
-#[derive(Deserialize)]
-pub struct ExchangeInfo {
-    pub symbols: Vec<SymbolInfo>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SymbolInfo {
-    pub symbol: String,
-    pub filters: Vec<Filter>,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "filterType")]
-pub enum Filter {
-    #[serde(rename = "PRICE_FILTER")]
-    Price {
-        #[serde(rename = "tickSize")]
-        tick_size: String,
-    },
-    #[serde(rename = "MIN_NOTIONAL")]
-    MinNotional {
-        #[serde(rename = "notional")]
-        notional: String,
-    },
-    #[serde(rename = "LOT_SIZE")]
-    LotSize {
-        #[serde(rename = "stepSize")]
-        step_size: String,
-    },
-    #[serde(other)]
-    Other,
 }
 
 #[derive(Deserialize)]

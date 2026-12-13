@@ -1,7 +1,7 @@
 //! Kline (candle) payloads shared by the Binance spot and USD-M futures APIs.
 
 use super::errors::{BinanceError, Result};
-use crate::models::{Candle, Timestamp};
+use crate::models::{Candle, Interval, Timestamp};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::Value;
@@ -68,6 +68,16 @@ fn parse_kline_row(row: &Value) -> Option<Candle> {
         close: decimal(4)?,
         volume: decimal(5)?,
     })
+}
+
+/// Binance kline interval name.
+pub fn interval_str(interval: Interval) -> &'static str {
+    match interval {
+        Interval::M1 => "1m",
+        Interval::M5 => "5m",
+        Interval::M15 => "15m",
+        Interval::H1 => "1h",
+    }
 }
 
 #[cfg(test)]
@@ -163,5 +173,13 @@ mod tests {
         let mut missing = event(json!("1"));
         missing["k"].as_object_mut().unwrap().remove("c");
         assert!(serde_json::from_value::<KlineEvent>(missing).is_err());
+    }
+
+    #[test]
+    fn interval_names() {
+        assert_eq!(interval_str(Interval::M1), "1m");
+        assert_eq!(interval_str(Interval::M5), "5m");
+        assert_eq!(interval_str(Interval::M15), "15m");
+        assert_eq!(interval_str(Interval::H1), "1h");
     }
 }
