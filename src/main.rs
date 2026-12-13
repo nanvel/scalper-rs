@@ -166,7 +166,7 @@ fn main() {
         if opening_key_pressed && !trader.is_online() {
             logs_sender
                 .send(Log::new(
-                    LogLevel::Warning("OFFLINE".to_string(), None),
+                    LogLevel::Warning,
                     "Market data offline, order not sent".to_string(),
                     None,
                 ))
@@ -263,6 +263,10 @@ fn main() {
         }
         left_was_pressed = left_pressed;
 
+        if window.is_key_pressed(Key::Backspace, minifb::KeyRepeat::No) {
+            logs_manager.dismiss();
+        }
+
         if window.is_key_pressed(Key::C, minifb::KeyRepeat::No) {
             for o in trader.get_open_orders() {
                 exchange.cancel_order(o.clone());
@@ -278,7 +282,7 @@ fn main() {
 
             logs_sender
                 .send(Log::new(
-                    LogLevel::Error("SL".to_string()),
+                    LogLevel::Error("SL HIT".to_string()),
                     format!("Stop-loss triggered at pnl: {:.2}", trader.get_pnl()),
                     None,
                 ))

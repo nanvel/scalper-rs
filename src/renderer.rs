@@ -618,39 +618,38 @@ impl Renderer {
             &DrawOptions::new(),
         );
 
-        let status_text = match status {
-            Status::Ok => "OK".to_string(),
-            Status::Warning(msg) => msg.to_string(),
-            Status::Critical(msg) => msg.to_string(),
-        };
-        let status_color = match status {
-            Status::Ok => self.color_schema.status_ok,
-            Status::Warning(_) => self.color_schema.status_warning,
-            Status::Critical(_) => self.color_schema.status_critical,
-        };
+        // Boxes only for states that need attention: nothing when all is well.
+        let mut boxes = Vec::new();
+        if let Status::Critical(msg) = status {
+            boxes.push((msg.as_str(), self.color_schema.status_critical));
+        }
+        if !trader.is_online() {
+            boxes.push(("OFFLINE", self.color_schema.status_warning));
+        }
 
         let font_size = STATUS_FONT;
-        let text_width = self.text_width(&status_text, font_size);
-        let box_width = (text_width + 16_f32).max(55_f32).round();
-        self.dt.fill_rect(
-            area.left as f32,
-            area.top as f32,
-            box_width,
-            area.height as f32,
-            &Source::Solid(status_color.into()),
-            &DrawOptions::new(),
-        );
-        self.dt.draw_text(
-            &self.font,
-            font_size,
-            &status_text,
-            Point::new(
-                area.left as f32 + ((box_width - text_width) / 2_f32).round(),
-                (area.top + area.height / 2 + 4) as f32,
-            ),
-            &Source::Solid(self.color_schema.text_light.into()),
-            &DrawOptions::new(),
-        );
+        let mut boxes_right = area.left as f32;
+        for (text, color) in boxes {
+            let text_width = self.text_width(text, font_size);
+            let box_width = (text_width + 16_f32).round();
+            self.dt.fill_rect(
+                boxes_right,
+                area.top as f32,
+                box_width,
+                area.height as f32,
+                &Source::Solid(color.into()),
+                &DrawOptions::new(),
+            );
+            self.dt.draw_text(
+                &self.font,
+                font_size,
+                text,
+                Point::new(boxes_right + 8_f32, (area.top + area.height / 2 + 4) as f32),
+                &Source::Solid(self.color_schema.background.into()),
+                &DrawOptions::new(),
+            );
+            boxes_right += box_width;
+        }
 
         let baseline = (area.top + area.height / 2 + 4) as f32;
         let gap = 16_f32;
@@ -680,7 +679,7 @@ impl Renderer {
                     .sum()
             })
             .collect();
-        let left = area.left as f32 + box_width + 10_f32;
+        let left = boxes_right + 10_f32;
         let available = clock_left - gap - left;
         let mut shown = vec![true; segments.len()];
         let total = |shown: &[bool]| -> f32 {
@@ -1670,7 +1669,7 @@ impl Renderer {
         let cs = &self.color_schema;
         let (tag, color) = match log.level {
             LogLevel::Info => ("INFO", cs.status_ok),
-            LogLevel::Warning(..) => ("WARN", cs.status_warning),
+            LogLevel::Warning => ("WARN", cs.status_warning),
             LogLevel::Error(_) => ("ERROR", cs.status_critical),
         };
         let time = Utc

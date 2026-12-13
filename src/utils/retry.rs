@@ -47,15 +47,10 @@ where
     loop {
         let started = Instant::now();
         let message = match task().await {
-            Ok(()) => "disconnected".to_string(),
-            Err(e) => format!("{e:#}"),
+            Ok(()) => format!("{name}: disconnected"),
+            Err(e) => format!("{name}: {e:#}"),
         };
-        logs.send(Log::new(
-            LogLevel::Warning(name.to_string(), Some(5)),
-            message,
-            None,
-        ))
-        .ok();
+        logs.send(Log::new(LogLevel::Warning, message, None)).ok();
         if started.elapsed() >= HEALTHY_AFTER {
             backoff.reset();
         }

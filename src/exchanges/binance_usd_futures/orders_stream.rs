@@ -28,7 +28,7 @@ pub async fn start_orders_stream(
             // Bad or revoked keys: report once and don't hammer the auth endpoint.
             logs_sender
                 .send(Log::new(
-                    LogLevel::Error("AUTH".to_string()),
+                    LogLevel::Error("NO FILLS".to_string()),
                     format!("{}", e),
                     None,
                 ))

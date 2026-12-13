@@ -68,7 +68,7 @@ impl Exchange for BinanceUSDFuturesExchange {
                             Log::new(LogLevel::Info, "Refreshed listen key".to_string(), None)
                         }
                         Err(e) => Log::new(
-                            LogLevel::Warning("AUTH".to_string(), Some(5)),
+                            LogLevel::Warning,
                             format!("Failed to refresh listen key: {}", e),
                             None,
                         ),
@@ -139,7 +139,7 @@ impl Exchange for BinanceUSDFuturesExchange {
         if !self.pending.wait(Duration::from_secs(10)) {
             self.logs_sender
                 .send(Log::new(
-                    LogLevel::Warning("SHUTDOWN".to_string(), None),
+                    LogLevel::Warning,
                     "Some order requests did not finish".to_string(),
                     None,
                 ))
@@ -175,7 +175,7 @@ impl Exchange for BinanceUSDFuturesExchange {
                 Err(e) => {
                     logs_sender
                         .send(Log::new(
-                            LogLevel::Warning("CANDLES".to_string(), None),
+                            LogLevel::Warning,
                             format!("Failed to load candles: {}", e),
                             None,
                         ))
@@ -201,7 +201,7 @@ impl Exchange for BinanceUSDFuturesExchange {
                 Err(e) => {
                     logs_sender_clone
                         .send(Log::new(
-                            LogLevel::Warning("WARN".to_string(), None),
+                            LogLevel::Warning,
                             format!("Failed to create order: {:?}", e),
                             None,
                         ))
@@ -227,7 +227,7 @@ impl Exchange for BinanceUSDFuturesExchange {
                 Err(e) => {
                     logs_sender_clone
                         .send(Log::new(
-                            LogLevel::Warning("WARN".to_string(), None),
+                            LogLevel::Warning,
                             format!("Failed to cancel order {}: {:?}", order.id, e),
                             None,
                         ))

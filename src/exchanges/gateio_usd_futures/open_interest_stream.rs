@@ -31,7 +31,7 @@ pub async fn start_open_interest_stream(
         }
         Err(e) => {
             logs.send(Log::new(
-                LogLevel::Warning("OI".to_string(), Some(5)),
+                LogLevel::Warning,
                 format!("Failed to fetch open interest: {}", e),
                 None,
             ))

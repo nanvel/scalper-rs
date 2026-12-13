@@ -48,6 +48,7 @@ Usage:
 - `-` - submit a marker sell order
 - `0` (zero) - flat current position
 - `C` - cancel all open orders and clear price alerts
+- `Backspace` - dismiss the red error box in the status bar (stop-loss hit, no fills)
 - `R` - reverse current position
 - `Ctrl + LBC (Left Button Click)` - submit a limit order
 - `Ctrl + Shift + LBC` - submit a stop order

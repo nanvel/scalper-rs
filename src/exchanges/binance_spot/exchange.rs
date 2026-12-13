@@ -132,7 +132,7 @@ impl Exchange for BinanceSpotExchange {
                 Err(e) => {
                     logs_sender
                         .send(Log::new(
-                            LogLevel::Warning("CANDLES".to_string(), None),
+                            LogLevel::Warning,
                             format!("Failed to load candles: {}", e),
                             None,
                         ))
@@ -144,7 +144,7 @@ impl Exchange for BinanceSpotExchange {
 
     fn place_order(&self, _new_order: NewOrder) {
         let _ = self.logs_sender.send(Log::new(
-            LogLevel::Warning("NA".to_string(), None),
+            LogLevel::Warning,
             format!("Trading is not supported on {}", self.name()).to_string(),
             None,
         ));
@@ -152,7 +152,7 @@ impl Exchange for BinanceSpotExchange {
 
     fn cancel_order(&self, _order: Order) {
         let _ = self.logs_sender.send(Log::new(
-            LogLevel::Warning("NA".to_string(), None),
+            LogLevel::Warning,
             format!("Trading is not supported on {}", self.name()).to_string(),
             None,
         ));

@@ -1,7 +1,6 @@
 use super::sound::Sound;
 use super::timestamp::Timestamp;
 use console::{Term, style};
-use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
 
 /// How long the most recent log message stays visible in the window.
@@ -10,14 +9,15 @@ pub const RECENT_LOG_MS: u64 = 5_000;
 #[derive(Debug, Clone)]
 pub enum LogLevel {
     Info,
-    Warning(String, Option<usize>), // message, show for n seconds
-    Error(String),                  // message
+    Warning,
+    Error(String), // message
 }
 
+/// Errors that need attention stay here until dismissed. Short-lived warnings only
+/// show in the toast.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Status {
     Ok,
-    Warning(String),
     Critical(String),
 }
 
@@ -43,7 +43,6 @@ impl Log {
 pub struct LogManager {
     receiver: Receiver<Log>,
     term: Term,
-    warnings_queue: VecDeque<(String, Timestamp)>,
     status: Status,
     with_sound: bool,
     last_log: Option<Log>,
@@ -54,7 +53,6 @@ impl LogManager {
         LogManager {
             receiver,
             term,
-            warnings_queue: VecDeque::new(),
             status: Status::Ok,
             with_sound,
             last_log: None,
@@ -92,18 +90,13 @@ impl LogManager {
         ));
     }
 
-    pub fn status(&mut self) -> Status {
-        if let Status::Critical(_message) = &self.status {
-            return self.status.clone();
-        }
-        if let Some((message, remove_at)) = self.warnings_queue.back() {
-            let resp = Status::Warning(message.clone());
-            if Timestamp::now() >= *remove_at {
-                self.warnings_queue.pop_back();
-            }
-            return resp;
-        };
-        Status::Ok
+    pub fn status(&self) -> Status {
+        self.status.clone()
+    }
+
+    /// Clears a sticky error once the user has seen it.
+    pub fn dismiss(&mut self) {
+        self.status = Status::Ok;
     }
 
     /// The most recent log message, if it arrived less than `RECENT_LOG_MS` before `now`.
@@ -122,15 +115,8 @@ impl LogManager {
                 LogLevel::Info => {
                     self.log_info(&alert.message);
                 }
-                LogLevel::Warning(message, show_for) => {
-                    let show_for = show_for.unwrap_or(2);
+                LogLevel::Warning => {
                     self.log_warning(&alert.message);
-                    let until_ts = if let Some((_, ts)) = self.warnings_queue.front() {
-                        Timestamp::from_seconds(ts.seconds() + show_for as u64)
-                    } else {
-                        Timestamp::from_seconds(alert.created_at.seconds() + show_for as u64)
-                    };
-                    self.warnings_queue.push_front((message, until_ts));
                 }
                 LogLevel::Error(message) => {
                     self.log_error(&alert.message);
@@ -173,5 +159,30 @@ mod tests {
                 .recent_log(Timestamp::from_milliseconds(created + RECENT_LOG_MS))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn warnings_do_not_change_status() {
+        let (sender, receiver) = mpsc::channel();
+        let mut manager = LogManager::new(receiver, Term::stdout(), false);
+        let warning = LogLevel::Warning;
+        sender
+            .send(Log::new(warning, "w".to_string(), None))
+            .unwrap();
+        manager.consume();
+        assert_eq!(manager.status(), Status::Ok);
+    }
+
+    #[test]
+    fn errors_stay_until_dismissed() {
+        let (sender, receiver) = mpsc::channel();
+        let mut manager = LogManager::new(receiver, Term::stdout(), false);
+        let error = LogLevel::Error("SL HIT".to_string());
+        sender.send(Log::new(error, "e".to_string(), None)).unwrap();
+        manager.consume();
+        assert_eq!(manager.status(), Status::Critical("SL HIT".to_string()));
+        assert_eq!(manager.status(), Status::Critical("SL HIT".to_string()));
+        manager.dismiss();
+        assert_eq!(manager.status(), Status::Ok);
     }
 }
