@@ -69,7 +69,7 @@ fn main() {
         },
     )
     .unwrap();
-    window.set_target_fps(60);
+    window.set_target_fps(120);
 
     let mut trader = Trader::new(
         symbol.clone(),
@@ -300,7 +300,7 @@ fn main() {
         let mouse_y = window
             .get_mouse_pos(MouseMode::Discard)
             .map(|(_x, y)| y as i32);
-        let pixels_buffer: Vec<u32> = renderer.compose(
+        let pixels_buffer = renderer.compose(
             &trader,
             mouse_y,
             ctrl_pressed,
@@ -308,7 +308,7 @@ fn main() {
             logs_manager.recent_log(Timestamp::now()),
         );
         window
-            .update_with_buffer(&pixels_buffer, window_width, window_height)
+            .update_with_buffer(pixels_buffer, window_width, window_height)
             .unwrap();
 
         force_redraw = false;

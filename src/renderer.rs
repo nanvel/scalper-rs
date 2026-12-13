@@ -141,10 +141,51 @@ const PX_PER_TICK_CHOICES: [&str; 17] = [
     "19", "21",
 ];
 
+/// Horizontal advance of each printable ASCII character, in font units per em.
+/// Measuring text through the font on every frame is too slow for the per-frame overlays.
+struct GlyphAdvances {
+    ascii: [f32; 95],
+    fallback: f32,
+}
+
+impl GlyphAdvances {
+    fn new(font: &Font) -> Self {
+        let units_per_em = font.metrics().units_per_em as f32;
+        let advance = |c: char| {
+            font.glyph_for_char(c)
+                .and_then(|g| font.advance(g).ok())
+                .map(|v| v.x() / units_per_em)
+        };
+        let fallback = advance('0').unwrap_or(0.6);
+        let mut ascii = [fallback; 95];
+        for (i, a) in ascii.iter_mut().enumerate() {
+            *a = advance((b' ' + i as u8) as char).unwrap_or(fallback);
+        }
+        Self { ascii, fallback }
+    }
+
+    fn width(&self, text: &str, size: f32) -> f32 {
+        text.chars()
+            .map(|c| {
+                let i = c as usize;
+                if (32..127).contains(&i) {
+                    self.ascii[i - 32]
+                } else {
+                    self.fallback
+                }
+            })
+            .sum::<f32>()
+            * size
+    }
+}
+
 pub struct Renderer {
     dt: DrawTarget,
+    /// `dt` plus the per-frame overlays; reused so composing does not allocate.
+    frame: DrawTarget,
     layout: Layout,
     font: Font,
+    advances: GlyphAdvances,
     book_entry_range: Decimal,
     center_px: usize,
     center_price: Decimal,
@@ -171,7 +212,9 @@ impl Renderer {
         let center_px = layout.center_px() as usize;
         Self {
             dt: DrawTarget::new(width as i32, height as i32),
+            frame: DrawTarget::new(width as i32, height as i32),
             layout,
+            advances: GlyphAdvances::new(&font),
             font,
             book_entry_range: Decimal::ZERO,
             center_px,
@@ -195,6 +238,7 @@ impl Renderer {
             self.layout = Layout::new(width, height);
             self.force_redraw = true;
             self.dt = DrawTarget::new(width, height);
+            self.frame = DrawTarget::new(width, height);
             self.center_px = self.layout.center_px() as usize;
             self.center_price = Decimal::ZERO;
         }
@@ -1252,18 +1296,15 @@ impl Renderer {
     /// overlays (cursor line, lock tag, last log message) drawn on top. The overlays never
     /// touch `self.dt`, so panels that were not redrawn this frame stay clean.
     pub fn compose(
-        &self,
+        &mut self,
         trader: &Trader,
         mouse_y: Option<i32>,
         ctrl: bool,
         shift: bool,
         recent_log: Option<&Log>,
-    ) -> Vec<u32> {
-        let mut frame = DrawTarget::from_vec(
-            self.layout.width,
-            self.layout.height,
-            self.dt.get_data().to_vec(),
-        );
+    ) -> &[u32] {
+        let mut frame = std::mem::replace(&mut self.frame, DrawTarget::new(0, 0));
+        frame.get_data_mut().copy_from_slice(self.dt.get_data());
         if let Some(y) = mouse_y {
             self.draw_cursor(&mut frame, trader, y, ctrl, shift);
         }
@@ -1273,7 +1314,8 @@ impl Renderer {
         if let Some(log) = recent_log {
             self.draw_toast(&mut frame, log);
         }
-        frame.into_vec()
+        self.frame = frame;
+        self.frame.get_data()
     }
 
     fn draw_cursor(&self, dt: &mut DrawTarget, trader: &Trader, y: i32, ctrl: bool, shift: bool) {
@@ -1424,14 +1466,7 @@ impl Renderer {
 
     /// Width in pixels of `text` drawn with `draw_text` at `size`.
     fn text_width(&self, text: &str, size: f32) -> f32 {
-        let units_per_em = self.font.metrics().units_per_em as f32;
-        text.chars()
-            .filter_map(|c| self.font.glyph_for_char(c))
-            .filter_map(|g| self.font.advance(g).ok())
-            .map(|v| v.x())
-            .sum::<f32>()
-            * size
-            / units_per_em
+        self.advances.width(text, size)
     }
 
     /// Shortens `text` with a trailing "..." so it fits in `max_width`.
