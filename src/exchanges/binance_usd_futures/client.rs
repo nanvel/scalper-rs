@@ -351,7 +351,7 @@ impl BinanceClient {
             quantity: resp.orig_qty,
             executed_quantity: resp.executed_qty,
             price,
-            average_price: resp.avg_price,
+            average_price: resp.avg_price(),
             commission: resp.commission(&self.fees),
             timestamp: Timestamp::from_milliseconds(resp.update_time),
             is_update: false,
@@ -381,7 +381,7 @@ impl BinanceClient {
                 OrderType::Stop => resp.stop_price,
                 _ => resp.price,
             },
-            average_price: resp.avg_price,
+            average_price: resp.avg_price(),
             commission: resp.commission(&self.fees),
             timestamp: Timestamp::from_milliseconds(resp.update_time),
             is_update: false,
@@ -426,7 +426,7 @@ impl BinanceClient {
             quantity: resp.orig_qty,
             executed_quantity: resp.executed_qty,
             price: resp.price,
-            average_price: resp.avg_price,
+            average_price: resp.avg_price(),
             commission: resp.commission(&self.fees),
             timestamp: Timestamp::from_milliseconds(resp.update_time),
             is_update: false,
@@ -582,15 +582,25 @@ pub struct BinanceOrder {
     pub order_type: String,
     #[serde(rename = "side")]
     pub order_side: String,
-    #[serde(rename = "avgPrice")]
-    pub avg_price: Decimal,
+    /// Binance leaves this out of the new-order response for a resting LIMIT order.
+    #[serde(rename = "avgPrice", default)]
+    avg_price: Option<Decimal>,
     #[serde(rename = "updateTime")]
     pub update_time: u64,
 }
 
 impl BinanceOrder {
+    /// Average fill price; falls back to the order price if Binance omitted it.
+    pub fn avg_price(&self) -> Decimal {
+        match self.avg_price {
+            Some(avg) => avg,
+            None if self.executed_qty > Decimal::ZERO => self.price,
+            None => Decimal::ZERO,
+        }
+    }
+
     pub fn commission(&self, fees: &Fees) -> Decimal {
-        self.executed_qty * self.avg_price * fees.rate(&self.order_type)
+        self.executed_qty * self.avg_price() * fees.rate(&self.order_type)
     }
 }
 
@@ -642,6 +652,31 @@ struct OpenInterestCurrentEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NEW_LIMIT_RESPONSE: &str = r#"{"orderId":1,"symbol":"BTCUSDT","status":"NEW","clientOrderId":"x","price":"47981.10","origQty":"0.002","executedQty":"0.000","cumQty":"0.000","timeInForce":"GTC","type":"LIMIT","reduceOnly":false,"closePosition":false,"side":"BUY","positionSide":"BOTH","stopPrice":"0.00","workingType":"CONTRACT_PRICE","priceProtect":false,"origType":"LIMIT","priceMatch":"NONE","selfTradePreventionMode":"EXPIRE_MAKER","goodTillDate":0,"updateTime":1797137414887}"#;
+
+    #[test]
+    fn new_limit_order_response_without_avg_price_parses() {
+        let resp: BinanceOrder = serde_json::from_str(NEW_LIMIT_RESPONSE).unwrap();
+        assert_eq!(resp.status, "NEW");
+        assert_eq!(resp.avg_price(), Decimal::ZERO);
+    }
+
+    #[test]
+    fn avg_price_falls_back_to_price_when_filled_without_it() {
+        let body =
+            NEW_LIMIT_RESPONSE.replace(r#""executedQty":"0.000""#, r#""executedQty":"0.002""#);
+        let resp: BinanceOrder = serde_json::from_str(&body).unwrap();
+        assert_eq!(resp.avg_price(), Decimal::from_str("47981.10").unwrap());
+    }
+
+    #[test]
+    fn avg_price_is_used_when_present() {
+        let body =
+            NEW_LIMIT_RESPONSE.replace(r#""updateTime""#, r#""avgPrice":"47980.00","updateTime""#);
+        let resp: BinanceOrder = serde_json::from_str(&body).unwrap();
+        assert_eq!(resp.avg_price(), Decimal::from_str("47980.00").unwrap());
+    }
 
     #[test]
     fn parse_order_status_maps_all_statuses() {
