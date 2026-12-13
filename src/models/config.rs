@@ -22,9 +22,6 @@ pub struct Config {
     pub binance_access_key: Option<String>,
     pub binance_secret_key: Option<String>,
 
-    pub gateio_access_key: Option<String>,
-    pub gateio_secret_key: Option<String>,
-
     #[serde(default = "default_size")]
     pub lot_size: Option<Decimal>,
     #[serde(default = "default_mult_1")]
@@ -214,6 +211,12 @@ mod tests {
     #[test]
     fn validate_rejects_huge_fee() {
         assert!(parse("taker_fee = 0.5").validate().is_err());
+    }
+
+    #[test]
+    fn legacy_gateio_keys_are_ignored() {
+        let c = parse("gateio_access_key = \"a\"\ngateio_secret_key = \"b\"");
+        assert!(c.validate().is_ok());
     }
 
     #[test]
