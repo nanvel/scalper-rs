@@ -18,7 +18,7 @@ const RECV_WINDOW: &str = "5000";
 fn parse_filter(name: &str, value: &str) -> Result<Decimal> {
     value
         .parse()
-        .map_err(|_| BinanceError::ParseError(format!("Invalid {}: {:?}", name, value)))
+        .map_err(|_| BinanceError::ParseError(format!("Invalid {name}: {value:?}")))
 }
 
 /// Commission rates used to estimate fees per order.
@@ -540,7 +540,7 @@ mod tests {
     fn filled(extra: &str) -> String {
         NEW_LIMIT_RESPONSE
             .replace(r#""executedQty":"0.000""#, r#""executedQty":"0.002""#)
-            .replace(r#""updateTime""#, &format!(r#"{}"updateTime""#, extra))
+            .replace(r#""updateTime""#, &format!(r#"{extra}"updateTime""#))
     }
 
     #[test]

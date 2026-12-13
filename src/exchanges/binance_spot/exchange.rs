@@ -80,7 +80,7 @@ impl Exchange for BinanceSpotExchange {
                     logs_sender
                         .send(Log::new(
                             LogLevel::Warning,
-                            format!("Failed to load candles: {}", e),
+                            format!("Failed to load candles: {e}"),
                             None,
                         ))
                         .ok();

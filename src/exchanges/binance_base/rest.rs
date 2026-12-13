@@ -59,10 +59,10 @@ impl BinanceRest {
         if let Some(params) = params {
             let query = params
                 .iter()
-                .map(|(k, v)| format!("{}={}", k, v))
+                .map(|(k, v)| format!("{k}={v}"))
                 .collect::<Vec<_>>()
                 .join("&");
-            url.push_str(&format!("?{}", query));
+            url.push_str(&format!("?{query}"));
         }
 
         self.send(|c| c.get(&url)).await
@@ -110,7 +110,7 @@ async fn handle_response<T: DeserializeOwned>(response: Response) -> Result<T> {
 
     if status.is_success() {
         serde_json::from_str(&text).map_err(|e| {
-            BinanceError::ParseError(format!("Failed to parse response: {}. Body: {}", e, text))
+            BinanceError::ParseError(format!("Failed to parse response: {e}. Body: {text}"))
         })
     } else if let Ok(api_error) = serde_json::from_str::<ApiError>(&text) {
         Err(BinanceError::ApiError {

@@ -312,7 +312,7 @@ mod tests {
         let mut t = Trader::new(symbol(), Orders::new(), [1, 2, 3, 4], dec("100"), None);
         for (i, (side, qty, price)) in fills.iter().enumerate() {
             let mut o = order(
-                &format!("f{}", i),
+                &format!("f{i}"),
                 side.clone(),
                 OrderStatus::Filled,
                 qty,
@@ -330,7 +330,7 @@ mod tests {
         let mut t = Trader::new(symbol(), Orders::new(), [1, 2, 3, 4], dec("100"), None);
         for (i, (side, qty)) in fills.iter().enumerate() {
             let mut o = order(
-                &format!("f{}", i),
+                &format!("f{i}"),
                 side.clone(),
                 OrderStatus::Filled,
                 qty,

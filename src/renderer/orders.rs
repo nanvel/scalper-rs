@@ -103,7 +103,7 @@ impl Renderer {
         self.dt.draw_text(
             &self.font,
             (14 * 72 / 96) as f32,
-            &to_fixed_string(price.to_f64().unwrap(), 8),
+            &to_fixed_string(price.to_f64().unwrap_or_default(), 8),
             Point::new(
                 (area.left + 4) as f32,
                 self.price_to_px(price) as f32 + 4_f32,

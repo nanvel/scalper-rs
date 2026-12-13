@@ -34,12 +34,12 @@ fn main() {
     let mut logs_manager = LogManager::new(logs_receiver, Term::stdout(), false);
 
     let config = Config::load().unwrap_or_else(|err| {
-        logs_manager.log_error(&format!("Error loading config: {:#}", err));
+        logs_manager.log_error(&format!("Error loading config: {err:#}"));
         std::process::exit(1);
     });
 
     if let Err(err) = config.validate() {
-        logs_manager.log_error(&format!("Invalid config: {}", err));
+        logs_manager.log_error(&format!("Invalid config: {err}"));
         std::process::exit(1);
     }
 
@@ -56,7 +56,7 @@ fn main() {
     );
 
     let (symbol, shared_state) = exchange.start(interval).unwrap_or_else(|err| {
-        logs_manager.log_error(&format!("Error starting streams: {:#}", err));
+        logs_manager.log_error(&format!("Error starting streams: {err:#}"));
         std::process::exit(1);
     });
 
@@ -70,7 +70,7 @@ fn main() {
         },
     )
     .unwrap_or_else(|err| {
-        logs_manager.log_error(&format!("Error creating window: {}", err));
+        logs_manager.log_error(&format!("Error creating window: {err}"));
         std::process::exit(1);
     });
     window.set_target_fps(120);
@@ -89,7 +89,7 @@ fn main() {
     );
 
     let font = load_font().unwrap_or_else(|err| {
-        logs_manager.log_error(&format!("Error loading font: {:#}", err));
+        logs_manager.log_error(&format!("Error loading font: {err:#}"));
         std::process::exit(1);
     });
     let mut renderer = Renderer::new(
@@ -143,9 +143,10 @@ fn main() {
             mods.shift,
             logs_manager.recent_log(Timestamp::now()),
         );
-        window
-            .update_with_buffer(pixels_buffer, window_width, window_height)
-            .unwrap();
+        if let Err(err) = window.update_with_buffer(pixels_buffer, window_width, window_height) {
+            logs_manager.log_error(&format!("Error updating window: {err}"));
+            break;
+        }
 
         force_redraw = false;
     }

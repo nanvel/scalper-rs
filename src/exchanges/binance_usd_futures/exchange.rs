@@ -51,7 +51,7 @@ impl Exchange for BinanceUSDFuturesExchange {
                         }
                         Err(e) => Log::new(
                             LogLevel::Warning,
-                            format!("Failed to refresh listen key: {}", e),
+                            format!("Failed to refresh listen key: {e}"),
                             None,
                         ),
                     };
@@ -128,7 +128,7 @@ impl Exchange for BinanceUSDFuturesExchange {
                     logs_sender
                         .send(Log::new(
                             LogLevel::Warning,
-                            format!("Failed to load candles: {}", e),
+                            format!("Failed to load candles: {e}"),
                             None,
                         ))
                         .ok();
@@ -154,7 +154,7 @@ impl Exchange for BinanceUSDFuturesExchange {
                     logs_sender_clone
                         .send(Log::new(
                             LogLevel::Warning,
-                            format!("Failed to create order: {:?}", e),
+                            format!("Failed to create order: {e:?}"),
                             None,
                         ))
                         .ok();

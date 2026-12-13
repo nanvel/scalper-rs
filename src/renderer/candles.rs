@@ -72,11 +72,9 @@ impl Renderer {
         );
 
         let candles = candles_state.to_vec();
-        if candles.is_empty() {
+        let Some(current_price) = candles.last().map(|c| c.close) else {
             return;
-        }
-
-        let current_price = candles.last().unwrap().close;
+        };
         let limit = area.width / CANDLE_WIDTH;
 
         self.draw_candle_bodies(&candles, limit);
@@ -383,7 +381,7 @@ impl Renderer {
         self.dt.draw_text(
             &self.font,
             (16 * 72 / 96) as f32,
-            &to_fixed_string(current_price.to_f64().unwrap(), 8),
+            &to_fixed_string(current_price.to_f64().unwrap_or_default(), 8),
             Point::new(
                 (area.left + area.width - 55) as f32,
                 (area.top + area.height - self.layout.volume_height - 10) as f32,

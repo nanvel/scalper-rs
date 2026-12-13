@@ -102,9 +102,9 @@ impl Renderer {
             } else if self.px_per_tick >= Decimal::from(5) {
                 self.dt.fill_rect(
                     left,
-                    y - (self.px_per_tick.to_f32().unwrap() / 2.0).floor(),
+                    y - (self.px_per_tick.to_f32().unwrap_or_default() / 2.0).floor(),
                     width,
-                    self.px_per_tick.to_f32().unwrap() - 2.0,
+                    self.px_per_tick.to_f32().unwrap_or_default() - 2.0,
                     &Source::Solid(color.into()),
                     &DrawOptions::new(),
                 );

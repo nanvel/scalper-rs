@@ -2,7 +2,7 @@ use super::Renderer;
 use crate::models::OrderFlowState;
 use raqote::{DrawOptions, Source};
 use rust_decimal::Decimal;
-use rust_decimal::prelude::{FromStr, ToPrimitive};
+use rust_decimal::prelude::ToPrimitive;
 
 impl Renderer {
     pub(super) fn draw_order_flow(&mut self, order_flow_state: &OrderFlowState) {
@@ -72,7 +72,7 @@ impl Renderer {
             &DrawOptions::new(),
         );
 
-        let width = (area.width - 2) as f32 * balance.to_f32().unwrap();
+        let width = (area.width - 2) as f32 * balance.to_f32().unwrap_or_default();
         self.dt.fill_rect(
             area.left as f32,
             (area.top + area.height - 5) as f32,
@@ -93,8 +93,8 @@ impl Renderer {
         let limit = (height - 8) / 3;
         for (i, bal) in self.balance.iter().enumerate().take(limit as usize) {
             if let Some(bal) = bal {
-                let width = area.width as f32 * bal.to_f32().unwrap();
-                let color = if *bal > (Decimal::from_str("0.5").unwrap()) {
+                let width = area.width as f32 * bal.to_f32().unwrap_or_default();
+                let color = if *bal > (Decimal::new(5, 1)) {
                     self.color_schema.bid_bar
                 } else {
                     self.color_schema.ask_bar

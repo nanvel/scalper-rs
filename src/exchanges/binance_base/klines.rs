@@ -53,7 +53,7 @@ pub fn parse_kline_rows(rows: &[Value]) -> Result<Vec<Candle>> {
     rows.iter()
         .map(|row| {
             parse_kline_row(row)
-                .ok_or_else(|| BinanceError::ParseError(format!("Malformed kline: {}", row)))
+                .ok_or_else(|| BinanceError::ParseError(format!("Malformed kline: {row}")))
         })
         .collect()
 }
@@ -136,8 +136,7 @@ mod tests {
             let rows = [row(), case.clone()];
             assert!(
                 matches!(parse_kline_rows(&rows), Err(BinanceError::ParseError(_))),
-                "expected parse error for {}",
-                case
+                "expected parse error for {case}"
             );
         }
     }
@@ -166,8 +165,7 @@ mod tests {
         for open in [json!("abc"), json!(""), json!(null), json!([])] {
             assert!(
                 serde_json::from_value::<KlineEvent>(event(open.clone())).is_err(),
-                "expected error for open={}",
-                open
+                "expected error for open={open}"
             );
         }
         let mut missing = event(json!("1"));

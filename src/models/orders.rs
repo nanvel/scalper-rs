@@ -157,9 +157,9 @@ impl Orders {
     }
 
     pub fn pnl(&self, bid: Option<Decimal>, ask: Option<Decimal>) -> Decimal {
-        if !bid.is_some() || !ask.is_some() {
+        let (Some(bid), Some(ask)) = (bid, ask) else {
             return Decimal::ZERO;
-        }
+        };
 
         let mut spent = Decimal::ZERO;
         let mut received = Decimal::ZERO;
@@ -177,9 +177,9 @@ impl Orders {
             }
         }
         if base_balance > Decimal::ZERO {
-            received += bid.unwrap() * base_balance;
+            received += bid * base_balance;
         } else if base_balance < Decimal::ZERO {
-            spent += ask.unwrap() * -base_balance;
+            spent += ask * -base_balance;
         }
 
         received - spent

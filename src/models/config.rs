@@ -157,13 +157,13 @@ impl Config {
             ("lot_mult_4", self.lot_mult_4),
         ] {
             if mult < 1 {
-                return Err(format!("{} must be >= 1, got {}", name, mult));
+                return Err(format!("{name} must be >= 1, got {mult}"));
             }
         }
         let max_fee = Decimal::new(1, 2);
         for (name, fee) in [("maker_fee", self.maker_fee), ("taker_fee", self.taker_fee)] {
             if fee < Decimal::ZERO || fee >= max_fee {
-                return Err(format!("{} must be in [0, 0.01), got {}", name, fee));
+                return Err(format!("{name} must be in [0, 0.01), got {fee}"));
             }
         }
         Ok(())

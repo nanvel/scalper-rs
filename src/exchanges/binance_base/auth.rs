@@ -22,12 +22,12 @@ pub fn get_timestamp() -> u64 {
 pub fn build_signed_query(params: &[(&str, &str)], secret: &str) -> String {
     let mut query = params
         .iter()
-        .map(|(k, v)| format!("{}={}", k, v))
+        .map(|(k, v)| format!("{k}={v}"))
         .collect::<Vec<_>>()
         .join("&");
 
     let signature = sign(secret, &query);
-    query.push_str(&format!("&signature={}", signature));
+    query.push_str(&format!("&signature={signature}"));
     query
 }
 

@@ -1,6 +1,6 @@
 use super::Renderer;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::{FromStr, ToPrimitive};
+use rust_decimal::prelude::ToPrimitive;
 
 /// Pixel coordinates are clamped to this range: far enough to be off-screen, small enough
 /// that drawing code never overflows.
@@ -31,19 +31,38 @@ pub(crate) fn price_to_px_raw(
     }
 }
 
-const PX_PER_TICK_CHOICES: [&str; 17] = [
-    "0.01", "0.02", "0.05", "0.1", "0.2", "0.5", "1", "3", "5", "7", "9", "11", "13", "15", "17",
-    "19", "21",
+const fn dec(num: u32, scale: u32) -> Decimal {
+    Decimal::from_parts(num, 0, 0, false, scale)
+}
+
+const PX_PER_TICK_CHOICES: [Decimal; 17] = [
+    dec(1, 2),
+    dec(2, 2),
+    dec(5, 2),
+    dec(1, 1),
+    dec(2, 1),
+    dec(5, 1),
+    dec(1, 0),
+    dec(3, 0),
+    dec(5, 0),
+    dec(7, 0),
+    dec(9, 0),
+    dec(11, 0),
+    dec(13, 0),
+    dec(15, 0),
+    dec(17, 0),
+    dec(19, 0),
+    dec(21, 0),
 ];
 
 impl Renderer {
     pub fn scale_in(&mut self) {
         if let Some(pos) = PX_PER_TICK_CHOICES
             .iter()
-            .position(|&x| Decimal::from_str(x).unwrap() == self.px_per_tick)
+            .position(|&x| x == self.px_per_tick)
             && pos > 0
         {
-            self.px_per_tick = Decimal::from_str(PX_PER_TICK_CHOICES[pos - 1]).unwrap();
+            self.px_per_tick = PX_PER_TICK_CHOICES[pos - 1];
             self.book_entry_range = Decimal::ZERO;
         }
     }
@@ -51,10 +70,10 @@ impl Renderer {
     pub fn scale_out(&mut self) {
         if let Some(pos) = PX_PER_TICK_CHOICES
             .iter()
-            .position(|&x| Decimal::from_str(x).unwrap() == self.px_per_tick)
+            .position(|&x| x == self.px_per_tick)
             && pos + 1 < PX_PER_TICK_CHOICES.len()
         {
-            self.px_per_tick = Decimal::from_str(PX_PER_TICK_CHOICES[pos + 1]).unwrap();
+            self.px_per_tick = PX_PER_TICK_CHOICES[pos + 1];
             self.book_entry_range = Decimal::ZERO;
         }
     }
@@ -87,7 +106,7 @@ impl Renderer {
     pub(super) fn scale_step(&self) -> Decimal {
         let visible_ticks = (Decimal::from(self.layout.candles_area.height) / self.px_per_tick)
             .to_f32()
-            .unwrap();
+            .unwrap_or_default();
         let mut m = 1_f32;
         while visible_ticks / m > 50_f32 {
             m *= 10_f32;
@@ -110,7 +129,7 @@ mod tests {
         price_to_px_raw(
             300,
             Decimal::from(100),
-            Decimal::from_str("0.1").unwrap(),
+            Decimal::new(1, 1),
             Decimal::from(1),
             price,
         )

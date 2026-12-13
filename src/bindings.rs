@@ -171,8 +171,7 @@ mod tests {
             .collect();
         assert!(
             missing.is_empty(),
-            "README.md Usage is missing: {:?}",
-            missing
+            "README.md Usage is missing: {missing:?}"
         );
     }
 

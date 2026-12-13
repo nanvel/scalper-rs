@@ -1,5 +1,5 @@
 #[cfg(target_os = "macos")]
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 #[cfg(target_os = "windows")]
 use winapi::um::winbase::{
     ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
@@ -13,7 +13,7 @@ use std::process::Child;
 use std::process::Command;
 
 #[cfg(target_os = "macos")]
-static CAFFEINATE_CHILD: Lazy<Mutex<Option<Child>>> = Lazy::new(|| Mutex::new(None));
+static CAFFEINATE_CHILD: LazyLock<Mutex<Option<Child>>> = LazyLock::new(|| Mutex::new(None));
 
 pub fn prevent_sleep() {
     #[cfg(target_os = "windows")]

@@ -61,7 +61,7 @@ mod tests {
     #[test]
     fn test_timestamp_display() {
         let ts = Timestamp::from(1625079600000);
-        assert_eq!(format!("{}", ts), "1625079600000ms".to_string());
+        assert_eq!(format!("{ts}"), "1625079600000ms".to_string());
     }
 
     #[test]

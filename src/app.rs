@@ -196,13 +196,11 @@ impl App {
         let mut fired = false;
         if let (Some(bid), Some(ask)) = (self.trader.bid, self.trader.ask) {
             for alert in self.alerts.scan(bid, ask) {
-                self.logs_sender
-                    .send(Log::new(
-                        LogLevel::Info,
-                        format!("Price alert triggered at {:.8}", alert.price),
-                        Some(Sound::Alert),
-                    ))
-                    .unwrap();
+                self.log(
+                    LogLevel::Info,
+                    format!("Price alert triggered at {:.8}", alert.price),
+                    Some(Sound::Alert),
+                );
                 fired = true;
             }
         }

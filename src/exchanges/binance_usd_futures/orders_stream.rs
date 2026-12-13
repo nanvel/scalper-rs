@@ -29,7 +29,7 @@ pub async fn start_orders_stream(
             logs_sender
                 .send(Log::new(
                     LogLevel::Error("NO FILLS".to_string()),
-                    format!("{}", e),
+                    format!("{e}"),
                     None,
                 ))
                 .ok();
@@ -87,10 +87,7 @@ pub async fn start_orders_stream(
 /// Account events are only pushed on the `/private` path; the legacy `/ws/<listenKey>`
 /// connection still opens but stays silent.
 fn user_stream_url(listen_key: &str) -> String {
-    format!(
-        "wss://fstream.binance.com/private/ws?listenKey={}&events=ORDER_TRADE_UPDATE",
-        listen_key
-    )
+    format!("wss://fstream.binance.com/private/ws?listenKey={listen_key}&events=ORDER_TRADE_UPDATE")
 }
 
 /// Converts an ORDER_TRADE_UPDATE payload into an `Order`.
@@ -137,7 +134,7 @@ pub fn parse_execution_report(er: &ExecutionReport, fees: &Fees) -> Option<Order
 
     // Binance sends "si":0 on regular orders; only a non-zero si is an algo (stop) order.
     let id = match er.algo_order_id.filter(|id| *id != 0) {
-        Some(id) => format!("algo-{}", id),
+        Some(id) => format!("algo-{id}"),
         None => er.order_id?.to_string(),
     };
 

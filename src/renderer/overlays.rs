@@ -269,7 +269,7 @@ impl Renderer {
         let left = (area.left + 8) as f32;
         let top = (area.top + 8) as f32;
         let height = 22_f32;
-        let tag_text = format!("{} {}", tag, time);
+        let tag_text = format!("{tag} {time}");
         let tag_width = self.text_width(&tag_text, LABEL_FONT) + 12_f32;
         let max_message_width = area.width as f32 - 16_f32 - tag_width - 12_f32;
         if max_message_width <= 0_f32 {

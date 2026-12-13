@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-pub const USER_AGENT: &str = "scalper-rs/0.1";
+pub const USER_AGENT: &str = concat!("scalper-rs/", env!("CARGO_PKG_VERSION"));
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);

@@ -160,9 +160,9 @@ impl Renderer {
             "<1".to_string()
         };
         let side = if position > Decimal::ZERO {
-            (format!("LONG {}", lots), cs.bullish_candle)
+            (format!("LONG {lots}"), cs.bullish_candle)
         } else if position < Decimal::ZERO {
-            (format!("SHORT {}", lots), cs.bearish_candle)
+            (format!("SHORT {lots}"), cs.bearish_candle)
         } else {
             ("FLAT".to_string(), label)
         };
@@ -190,7 +190,7 @@ impl Renderer {
                 0,
                 vec![
                     side,
-                    (format!("  {}", pending), pending_color),
+                    (format!("  {pending}"), pending_color),
                     (" pending".to_string(), label),
                 ],
             ),
@@ -199,7 +199,7 @@ impl Renderer {
                 vec![
                     ("LOT ".to_string(), label),
                     (trader.size_quote.normalize().to_string(), value),
-                    (format!(" x{}", multiplier), multiplier_color),
+                    (format!(" x{multiplier}"), multiplier_color),
                 ],
             ),
             (
