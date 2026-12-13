@@ -1,11 +1,11 @@
 use crate::exchanges::base::http_client;
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
-use crate::models::{Candle, Symbol, Timestamp};
+use crate::exchanges::binance_base::klines::parse_kline_rows;
+use crate::models::{Candle, Symbol};
 use reqwest::{Client, Response};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use std::str::FromStr;
 use tokio::runtime::Runtime;
 
 use super::venue::SpotVenue;
@@ -104,19 +104,7 @@ impl BinanceClient {
         ];
         let data: Vec<serde_json::Value> = self.get_public("/api/v3/klines", Some(&params)).await?;
 
-        let candles: Vec<Candle> = data
-            .iter()
-            .map(|k| Candle {
-                open_time: Timestamp::from_milliseconds(k[0].as_u64().unwrap()),
-                open: Decimal::from_str(k[1].as_str().unwrap()).unwrap(),
-                high: Decimal::from_str(k[2].as_str().unwrap()).unwrap(),
-                low: Decimal::from_str(k[3].as_str().unwrap()).unwrap(),
-                close: Decimal::from_str(k[4].as_str().unwrap()).unwrap(),
-                volume: Decimal::from_str(k[5].as_str().unwrap()).unwrap(),
-            })
-            .collect();
-
-        Ok(candles)
+        parse_kline_rows(&data)
     }
 
     pub fn get_candles_sync(&self, interval: &str, limit: usize) -> Result<Vec<Candle>> {
@@ -213,6 +201,7 @@ pub struct DepthSnapshot {
 mod tests {
     use super::*;
     use crate::exchanges::binance_spot::venue::SpotVenue;
+    use std::str::FromStr;
 
     fn info(filter_type: &str) -> SymbolInfo {
         serde_json::from_value(serde_json::json!({

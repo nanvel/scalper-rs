@@ -1,8 +1,9 @@
 use super::client::BinanceClient;
 use crate::exchanges::base::depth_sequencer::{DepthSequencer, SeqAction, SequenceMode};
 use crate::exchanges::base::streams::mark_offline;
+use crate::exchanges::binance_base::klines::KlineEvent;
 use crate::models::{
-    Candle, CandlesState, Interval, SharedCandlesState, SharedOrderBookState, SharedOrderFlowState,
+    CandlesState, Interval, SharedCandlesState, SharedOrderBookState, SharedOrderFlowState,
     Timestamp,
 };
 use futures_util::stream::StreamExt;
@@ -118,15 +119,7 @@ pub async fn start_market_stream(
                             buffer.online = true;
                         }
                     } else if let Ok(event) = serde_json::from_value::<KlineEvent>(data.clone()) {
-                        let candle = Candle {
-                            open_time: Timestamp::from_milliseconds(event.kline.start_time),
-                            open: Decimal::from_str(&event.kline.open).unwrap(),
-                            high: Decimal::from_str(&event.kline.high).unwrap(),
-                            low: Decimal::from_str(&event.kline.low).unwrap(),
-                            close: Decimal::from_str(&event.kline.close).unwrap(),
-                            volume: Decimal::from_str(&event.kline.volume).unwrap(),
-                        };
-                        candles_state_1m.push(candle);
+                        candles_state_1m.push(event.kline.to_candle());
 
                         let mut buffer = shared_candles_state.write().unwrap();
                         if let Some(candle) = candles_state_1m.to_candle(&buffer.interval) {
@@ -180,30 +173,6 @@ fn extract_inner(text: &str) -> Option<serde_json::Value> {
         }
         Err(_) => None,
     }
-}
-
-#[derive(Deserialize)]
-struct KlineEvent {
-    #[serde(rename = "k")]
-    kline: KlineData,
-    #[serde(rename = "E")]
-    event_time: u64,
-}
-
-#[derive(Deserialize)]
-struct KlineData {
-    #[serde(rename = "t")]
-    start_time: u64,
-    #[serde(rename = "o")]
-    open: String,
-    #[serde(rename = "h")]
-    high: String,
-    #[serde(rename = "l")]
-    low: String,
-    #[serde(rename = "c")]
-    close: String,
-    #[serde(rename = "v")]
-    volume: String,
 }
 
 #[derive(Deserialize)]

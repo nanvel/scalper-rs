@@ -1,6 +1,7 @@
 use crate::exchanges::base::http_client;
 use crate::exchanges::binance_base::auth::{build_signed_query, get_timestamp};
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
+use crate::exchanges::binance_base::klines::parse_kline_rows;
 use crate::models::{
     Candle, NewOrder, Order, OrderSide, OrderStatus, OrderType, Symbol, Timestamp,
 };
@@ -8,12 +9,18 @@ use reqwest::{Client, Method, Response};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use std::str::FromStr;
 use tokio::runtime::Runtime;
 
 const BASE_URL: &str = "https://fapi.binance.com";
 /// Milliseconds a signed request stays valid after its timestamp.
 const RECV_WINDOW: &str = "5000";
+
+/// Parses a numeric exchange-info filter value.
+fn parse_filter(name: &str, value: &str) -> Result<Decimal> {
+    value
+        .parse()
+        .map_err(|_| BinanceError::ParseError(format!("Invalid {}: {:?}", name, value)))
+}
 
 /// Commission rates used to estimate fees per order.
 #[derive(Clone, Copy, Debug)]
@@ -208,13 +215,13 @@ impl BinanceClient {
                 for filter in sym.filters {
                     match filter {
                         Filter::Price { tick_size } => {
-                            t_s = tick_size.parse().unwrap();
+                            t_s = parse_filter("tick_size", &tick_size)?;
                         }
                         Filter::MinNotional { notional } => {
-                            m_n = notional.parse().unwrap();
+                            m_n = parse_filter("notional", &notional)?;
                         }
                         Filter::LotSize { step_size } => {
-                            s_s = step_size.parse().unwrap();
+                            s_s = parse_filter("step_size", &step_size)?;
                         }
                         _ => {}
                     }
@@ -244,19 +251,7 @@ impl BinanceClient {
         let data: Vec<serde_json::Value> =
             self.get_public("/fapi/v1/klines", Some(&params)).await?;
 
-        let candles: Vec<Candle> = data
-            .iter()
-            .map(|k| Candle {
-                open_time: Timestamp::from_milliseconds(k[0].as_u64().unwrap()),
-                open: Decimal::from_str(k[1].as_str().unwrap()).unwrap(),
-                high: Decimal::from_str(k[2].as_str().unwrap()).unwrap(),
-                low: Decimal::from_str(k[3].as_str().unwrap()).unwrap(),
-                close: Decimal::from_str(k[4].as_str().unwrap()).unwrap(),
-                volume: Decimal::from_str(k[5].as_str().unwrap()).unwrap(),
-            })
-            .collect();
-
-        Ok(candles)
+        parse_kline_rows(&data)
     }
 
     pub fn get_candles_sync(&self, interval: &str, limit: usize) -> Result<Vec<Candle>> {
@@ -675,6 +670,7 @@ struct OpenInterestCurrentEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::str::FromStr;
 
     const NEW_LIMIT_RESPONSE: &str = r#"{"orderId":1,"symbol":"BTCUSDT","status":"NEW","clientOrderId":"x","price":"47981.10","origQty":"0.002","executedQty":"0.000","cumQty":"0.000","timeInForce":"GTC","type":"LIMIT","reduceOnly":false,"closePosition":false,"side":"BUY","positionSide":"BOTH","stopPrice":"0.00","workingType":"CONTRACT_PRICE","priceProtect":false,"origType":"LIMIT","priceMatch":"NONE","selfTradePreventionMode":"EXPIRE_MAKER","goodTillDate":0,"updateTime":1797137414887}"#;
 
@@ -686,6 +682,20 @@ mod tests {
         NEW_LIMIT_RESPONSE
             .replace(r#""executedQty":"0.000""#, r#""executedQty":"0.002""#)
             .replace(r#""updateTime""#, &format!(r#"{}"updateTime""#, extra))
+    }
+
+    #[test]
+    fn parse_filter_rejects_malformed_values() {
+        assert_eq!(
+            parse_filter("tick_size", "0.10").unwrap(),
+            Decimal::new(10, 2)
+        );
+        for bad in ["", "abc", "1.2.3"] {
+            assert!(matches!(
+                parse_filter("tick_size", bad),
+                Err(BinanceError::ParseError(_))
+            ));
+        }
     }
 
     #[test]
