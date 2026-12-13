@@ -776,7 +776,7 @@ impl Renderer {
             value
         };
 
-        let mut segments = vec![
+        vec![
             (0, vec![side]),
             (
                 2,
@@ -794,21 +794,7 @@ impl Renderer {
                 ],
             ),
             (1, vec![("fee ".to_string(), label), (fee_text, value)]),
-        ];
-
-        if let (Some(bid), Some(ask)) = (trader.bid, trader.ask) {
-            segments.push((
-                3,
-                vec![
-                    (format_price(bid, self.tick_size), cs.bullish_candle),
-                    (" / ".to_string(), label),
-                    (format_price(ask, self.tick_size), cs.bearish_candle),
-                    ("  spr ".to_string(), label),
-                    (format_price(ask - bid, self.tick_size), value),
-                ],
-            ));
-        }
-        segments
+        ]
     }
 
     fn draw_order_flow(&mut self, order_flow_state: &OrderFlowState) {
