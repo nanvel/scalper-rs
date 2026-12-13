@@ -135,7 +135,8 @@ pub fn parse_execution_report(er: &ExecutionReport, fees: &Fees) -> Option<Order
 
     let commission = executed_qty * avg_price * fees.rate(order_type_str);
 
-    let id = match er.algo_order_id {
+    // Binance sends "si":0 on regular orders; only a non-zero si is an algo (stop) order.
+    let id = match er.algo_order_id.filter(|id| *id != 0) {
         Some(id) => format!("algo-{}", id),
         None => er.order_id?.to_string(),
     };
@@ -255,6 +256,22 @@ mod tests {
         let o = parse_execution_report(&report(v), &FEES).unwrap();
         assert_eq!(o.order_status, OrderStatus::Canceled);
         assert_eq!(o.price, Decimal::from(49000));
+    }
+
+    #[test]
+    fn zero_algo_order_id_is_a_regular_order() {
+        let o = parse_execution_report(&report(with("si", json!(0))), &FEES).unwrap();
+        assert_eq!(o.id, "123");
+    }
+
+    #[test]
+    fn real_limit_fill_from_private_stream_parses() {
+        // Captured from the /private stream (fields trimmed to the ones the app reads).
+        let v = json!({"s":"BTCUSDT","S":"SELL","o":"LIMIT","q":"0.002","p":"48297.1","ap":"48297.1","sp":"0","x":"TRADE","X":"FILLED","i":1231142866142u64,"z":"0.002","T":1797138053211u64,"si":0,"ss":0});
+        let o = parse_execution_report(&report(v), &FEES).unwrap();
+        assert_eq!(o.id, "1231142866142");
+        assert_eq!(o.order_status, OrderStatus::Filled);
+        assert_eq!(o.average_price, Decimal::from_str("48297.1").unwrap());
     }
 
     #[test]
