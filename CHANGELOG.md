@@ -33,8 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Binance Spot and Binance.US Spot share one implementation
 - Stream errors are reported through the status bar instead of stdout
 
-## [0.1.0] - 2025-09-25
-
 ## [1.0.0] - 2026-01-03
 
 ### Added
@@ -47,3 +45,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for stop orders
 - Listen key refresh for Binance Futures
 - Config folder changed `$HOME/.scalper/config` -> `$HOME/.scalper-rs/config`
+
+## [0.1.0] - 2025-09-25
