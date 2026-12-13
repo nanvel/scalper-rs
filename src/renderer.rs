@@ -1319,7 +1319,10 @@ impl Renderer {
     }
 
     fn draw_cursor(&self, dt: &mut DrawTarget, trader: &Trader, y: i32, ctrl: bool, shift: bool) {
-        if y < 0 || y >= self.layout.status_area.top {
+        // Stop above the interval/price strip and the volume panel under the candles.
+        let area = self.layout.candles_area;
+        let bottom = area.top + area.height - self.layout.volume_height - 24;
+        if y < area.top || y >= bottom {
             return;
         }
         let price = self.px_to_price(y);
@@ -1339,7 +1342,7 @@ impl Renderer {
         let width = self.text_width(&text, LABEL_FONT) + 10_f32;
         let right = self.layout.width as f32 - 2_f32;
         let top = (yf - LABEL_HEIGHT / 2_f32)
-            .clamp(0_f32, self.layout.status_area.top as f32 - LABEL_HEIGHT)
+            .clamp(area.top as f32, bottom as f32 - LABEL_HEIGHT)
             .round();
         self.draw_label(dt, &text, right - width, top, width, color, cs.background);
     }
