@@ -351,7 +351,7 @@ impl BinanceClient {
             quantity: resp.orig_qty,
             executed_quantity: resp.executed_qty,
             price,
-            average_price: resp.avg_price(),
+            average_price: resp.avg_price().unwrap_or(Decimal::ZERO),
             commission: resp.commission(&self.fees),
             timestamp: Timestamp::from_milliseconds(resp.update_time),
             is_update: false,
@@ -368,7 +368,19 @@ impl BinanceClient {
             .send_signed(Method::POST, "/fapi/v1/order", params)
             .await?;
 
-        let order_status = parse_order_status(&resp.status);
+        let mut order_status = parse_order_status(&resp.status);
+
+        if resp.avg_price().is_none() {
+            // Executed, but the response has no fill price. Ask for the order itself;
+            // if that does not help either, keep it pending so the fill from the order
+            // updates stream (which carries the price) replaces it.
+            if let Ok(fetched) = self.get_order(&resp.order_id.to_string()).await
+                && (fetched.executed_quantity.is_zero() || fetched.average_price > Decimal::ZERO)
+            {
+                return Ok(fetched);
+            }
+            order_status = OrderStatus::Pending;
+        }
 
         Ok(Order {
             id: resp.order_id.to_string(),
@@ -381,7 +393,7 @@ impl BinanceClient {
                 OrderType::Stop => resp.stop_price,
                 _ => resp.price,
             },
-            average_price: resp.avg_price(),
+            average_price: resp.avg_price().unwrap_or(Decimal::ZERO),
             commission: resp.commission(&self.fees),
             timestamp: Timestamp::from_milliseconds(resp.update_time),
             is_update: false,
@@ -426,7 +438,7 @@ impl BinanceClient {
             quantity: resp.orig_qty,
             executed_quantity: resp.executed_qty,
             price: resp.price,
-            average_price: resp.avg_price(),
+            average_price: resp.avg_price().unwrap_or(Decimal::ZERO),
             commission: resp.commission(&self.fees),
             timestamp: Timestamp::from_milliseconds(resp.update_time),
             is_update: false,
@@ -582,25 +594,36 @@ pub struct BinanceOrder {
     pub order_type: String,
     #[serde(rename = "side")]
     pub order_side: String,
-    /// Binance leaves this out of the new-order response for a resting LIMIT order.
+    /// Binance leaves this out of the new-order response for a resting LIMIT order,
+    /// and sometimes for a filled MARKET order too.
     #[serde(rename = "avgPrice", default)]
     avg_price: Option<Decimal>,
+    #[serde(rename = "cumQuote", default)]
+    cum_quote: Option<Decimal>,
     #[serde(rename = "updateTime")]
     pub update_time: u64,
 }
 
 impl BinanceOrder {
-    /// Average fill price; falls back to the order price if Binance omitted it.
-    pub fn avg_price(&self) -> Decimal {
-        match self.avg_price {
-            Some(avg) => avg,
-            None if self.executed_qty > Decimal::ZERO => self.price,
-            None => Decimal::ZERO,
+    /// Average fill price, or `None` if something executed but the response says
+    /// neither `avgPrice` nor `cumQuote`. Never falls back to `price`: it is 0 for
+    /// MARKET orders, which would book the fill at price 0.
+    pub fn avg_price(&self) -> Option<Decimal> {
+        if let Some(avg) = self.avg_price
+            && avg > Decimal::ZERO
+        {
+            return Some(avg);
         }
+        if self.executed_qty.is_zero() {
+            return Some(Decimal::ZERO);
+        }
+        self.cum_quote
+            .filter(|q| *q > Decimal::ZERO)
+            .map(|q| q / self.executed_qty)
     }
 
     pub fn commission(&self, fees: &Fees) -> Decimal {
-        self.executed_qty * self.avg_price() * fees.rate(&self.order_type)
+        self.executed_qty * self.avg_price().unwrap_or(Decimal::ZERO) * fees.rate(&self.order_type)
     }
 }
 
@@ -655,27 +678,51 @@ mod tests {
 
     const NEW_LIMIT_RESPONSE: &str = r#"{"orderId":1,"symbol":"BTCUSDT","status":"NEW","clientOrderId":"x","price":"47981.10","origQty":"0.002","executedQty":"0.000","cumQty":"0.000","timeInForce":"GTC","type":"LIMIT","reduceOnly":false,"closePosition":false,"side":"BUY","positionSide":"BOTH","stopPrice":"0.00","workingType":"CONTRACT_PRICE","priceProtect":false,"origType":"LIMIT","priceMatch":"NONE","selfTradePreventionMode":"EXPIRE_MAKER","goodTillDate":0,"updateTime":1797137414887}"#;
 
-    #[test]
-    fn new_limit_order_response_without_avg_price_parses() {
-        let resp: BinanceOrder = serde_json::from_str(NEW_LIMIT_RESPONSE).unwrap();
-        assert_eq!(resp.status, "NEW");
-        assert_eq!(resp.avg_price(), Decimal::ZERO);
+    fn parse(body: &str) -> BinanceOrder {
+        serde_json::from_str(body).unwrap()
+    }
+
+    fn filled(extra: &str) -> String {
+        NEW_LIMIT_RESPONSE
+            .replace(r#""executedQty":"0.000""#, r#""executedQty":"0.002""#)
+            .replace(r#""updateTime""#, &format!(r#"{}"updateTime""#, extra))
     }
 
     #[test]
-    fn avg_price_falls_back_to_price_when_filled_without_it() {
-        let body =
-            NEW_LIMIT_RESPONSE.replace(r#""executedQty":"0.000""#, r#""executedQty":"0.002""#);
-        let resp: BinanceOrder = serde_json::from_str(&body).unwrap();
-        assert_eq!(resp.avg_price(), Decimal::from_str("47981.10").unwrap());
+    fn new_limit_order_response_without_avg_price_parses() {
+        let resp = parse(NEW_LIMIT_RESPONSE);
+        assert_eq!(resp.status, "NEW");
+        assert_eq!(resp.avg_price(), Some(Decimal::ZERO));
     }
 
     #[test]
     fn avg_price_is_used_when_present() {
-        let body =
-            NEW_LIMIT_RESPONSE.replace(r#""updateTime""#, r#""avgPrice":"47980.00","updateTime""#);
-        let resp: BinanceOrder = serde_json::from_str(&body).unwrap();
-        assert_eq!(resp.avg_price(), Decimal::from_str("47980.00").unwrap());
+        let resp = parse(&filled(r#""avgPrice":"47980.00","#));
+        assert_eq!(
+            resp.avg_price(),
+            Some(Decimal::from_str("47980.00").unwrap())
+        );
+    }
+
+    #[test]
+    fn avg_price_comes_from_cum_quote_when_missing_or_zero() {
+        let expected = Some(Decimal::from_str("48000").unwrap());
+        assert_eq!(
+            parse(&filled(r#""cumQuote":"96.000","#)).avg_price(),
+            expected
+        );
+        assert_eq!(
+            parse(&filled(r#""avgPrice":"0.00","cumQuote":"96.000","#)).avg_price(),
+            expected
+        );
+    }
+
+    #[test]
+    fn executed_order_without_any_fill_price_is_unknown() {
+        // A filled MARKET order has price "0.00"; it must not become the fill price.
+        let body = filled("").replace(r#""price":"47981.10""#, r#""price":"0.00""#);
+        assert_eq!(parse(&body).avg_price(), None);
+        assert_eq!(parse(&filled(r#""avgPrice":"0.00","#)).avg_price(), None);
     }
 
     #[test]

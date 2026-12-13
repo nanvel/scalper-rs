@@ -40,15 +40,26 @@ pub async fn start_orders_stream(
         Err(e) => return Err(e.into()),
     };
 
-    let ws_url = format!("wss://fstream.binance.com/ws/{}", listen_key);
-    let (ws_stream, _) = connect_async(ws_url).await?;
+    let (ws_stream, _) = connect_async(user_stream_url(&listen_key)).await?;
     let (_write, mut read) = ws_stream.split();
+    logs_sender
+        .send(Log::new(
+            LogLevel::Info,
+            "Order updates stream connected".to_string(),
+            None,
+        ))
+        .ok();
 
     while let Some(msg) = read.next().await {
         match msg {
             Ok(Message::Text(text)) => {
                 let Ok(value) = serde_json::from_str::<Value>(&text) else {
                     continue;
+                };
+                // Stream mode wraps events as {"stream": ..., "data": {...}}.
+                let value = match value.get("data") {
+                    Some(data) if data.is_object() => data.clone(),
+                    _ => value,
                 };
                 if value.get("e").and_then(|v| v.as_str()) != Some("ORDER_TRADE_UPDATE") {
                     continue;
@@ -71,6 +82,15 @@ pub async fn start_orders_stream(
     }
 
     Ok(())
+}
+
+/// Account events are only pushed on the `/private` path; the legacy `/ws/<listenKey>`
+/// connection still opens but stays silent.
+fn user_stream_url(listen_key: &str) -> String {
+    format!(
+        "wss://fstream.binance.com/private/ws?listenKey={}&events=ORDER_TRADE_UPDATE",
+        listen_key
+    )
 }
 
 /// Converts an ORDER_TRADE_UPDATE payload into an `Order`.
@@ -186,6 +206,14 @@ mod tests {
         let mut v = base();
         v[key] = val;
         v
+    }
+
+    #[test]
+    fn user_stream_uses_private_path() {
+        assert_eq!(
+            user_stream_url("abc"),
+            "wss://fstream.binance.com/private/ws?listenKey=abc&events=ORDER_TRADE_UPDATE"
+        );
     }
 
     #[test]
