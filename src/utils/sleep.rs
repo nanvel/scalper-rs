@@ -27,6 +27,10 @@ pub fn prevent_sleep() {
         if guard.is_none()
             && let Ok(child) = Command::new("caffeinate")
                 .arg("-d") // prevent display sleep
+                // Exit together with the app, even if it is killed or crashes
+                // before `allow_sleep` runs.
+                .arg("-w")
+                .arg(std::process::id().to_string())
                 .spawn()
         {
             *guard = Some(child);
