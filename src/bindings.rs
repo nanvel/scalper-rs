@@ -8,6 +8,16 @@ use rust_decimal::Decimal;
 /// Exits the app. Checked by the main loop itself rather than turned into a command.
 pub const QUIT_KEY: Key = Key::Escape;
 
+/// Where a click binding applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClickArea {
+    Any,
+    /// Everywhere but the volume pane.
+    Chart,
+    /// The volume pane.
+    Volume,
+}
+
 /// What fires a binding.
 pub enum Trigger {
     /// A key press (no repeat). With `shift`, Shift must be held; otherwise it is ignored.
@@ -16,8 +26,10 @@ pub enum Trigger {
         shift: bool,
         command: Command,
     },
-    /// A left click with exactly these modifiers; the command gets the price under the cursor.
+    /// A left click in `area` with exactly these modifiers; the command gets the price under
+    /// the cursor, or the volume for `ClickArea::Volume`.
     Click {
+        area: ClickArea,
         ctrl: bool,
         shift: bool,
         command: fn(Decimal) -> Command,
@@ -82,6 +94,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: "Ctrl + click",
         description: "limit order (Ctrl also locks the view)",
         triggers: &[Trigger::Click {
+            area: ClickArea::Any,
             ctrl: true,
             shift: false,
             command: Command::Limit,
@@ -91,6 +104,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: "Ctrl + Shift + click",
         description: "stop order",
         triggers: &[Trigger::Click {
+            area: ClickArea::Any,
             ctrl: true,
             shift: true,
             command: Command::Stop,
@@ -100,9 +114,20 @@ pub const BINDINGS: &[Binding] = &[
         keys: "Shift + click",
         description: "price alert",
         triggers: &[Trigger::Click {
+            area: ClickArea::Chart,
             ctrl: false,
             shift: true,
             command: Command::AddAlert,
+        }],
+    },
+    Binding {
+        keys: "Shift + click volume",
+        description: "volume alert for the current interval",
+        triggers: &[Trigger::Click {
+            area: ClickArea::Volume,
+            ctrl: false,
+            shift: true,
+            command: Command::SetVolumeAlert,
         }],
     },
     Binding {

@@ -1,8 +1,12 @@
 use super::Renderer;
-use crate::models::{Candle, CandlesState, Color, Interval, OpenInterestState};
+use super::overlays::stroke_hline;
+use super::text::LABEL_FONT;
+use super::volume_scale::VolumeScale;
+use crate::models::{Candle, CandlesState, Color, Interval, OpenInterestState, VolumeAlerts};
 use f64_fixed::to_fixed_string;
 use raqote::{
-    DrawOptions, LineCap, LineJoin, PathBuilder, Point, SolidSource, Source, StrokeStyle,
+    DrawOptions, DrawTarget, LineCap, LineJoin, PathBuilder, Point, SolidSource, Source,
+    StrokeStyle,
 };
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -64,6 +68,7 @@ impl Renderer {
         open_interest_state: &OpenInterestState,
         scale_step: Decimal,
         interval: &Interval,
+        volume_alerts: &VolumeAlerts,
     ) {
         let area = self.layout.candles_area;
         self.dt.fill_rect(
@@ -83,7 +88,10 @@ impl Renderer {
 
         self.draw_candle_bodies(&candles, limit);
         let range = VolumeRange::new(&candles, open_interest_state, limit);
+        let level = volume_alerts.level(*interval);
+        self.volume_scale = VolumeScale::new(range.max_volume, level, self.layout.volume_height);
         self.draw_volume_bars(&candles, open_interest_state, &range, limit);
+        self.draw_volume_alerts(level, volume_alerts.last_triggered(*interval));
         self.draw_candles_price_line(current_price);
         self.draw_price_scale(scale_step);
         self.draw_oi_scale(&range);
@@ -206,10 +214,8 @@ impl Renderer {
                         self.color_schema.bearish_candle,
                     )
                 };
-                let bar_height =
-                    |volume: Decimal| ((volume / range.max_volume) * vh_dec).to_i32().unwrap_or(0);
-                let total_height = bar_height(candle.volume).max(1);
-                let imbalance_height = bar_height(imbalance.abs());
+                let total_height = self.volume_scale.volume_to_px(candle.volume).max(1);
+                let imbalance_height = self.volume_scale.volume_to_px(imbalance.abs());
                 self.draw_volume_bar(bar_left, total_height, total_color);
                 if imbalance_height > 0 {
                     self.draw_volume_bar(bar_left, imbalance_height, imbalance_color);
@@ -224,6 +230,33 @@ impl Renderer {
                 }
             }
         }
+    }
+
+    /// The volume alert level with its volume, and the last triggered level (thicker), across
+    /// the volume pane. The label is on the left, clear of the current candle.
+    fn draw_volume_alerts(&mut self, level: Option<Decimal>, last_triggered: Option<Decimal>) {
+        let area = self.layout.candles_area;
+        let left = area.left as f32;
+        let right = (area.left + area.width) as f32;
+        let color = self.color_schema.alert;
+        let mut dt = std::mem::replace(&mut self.dt, DrawTarget::new(0, 0));
+
+        if let Some(volume) = last_triggered {
+            let px = self.volume_scale.volume_to_px(volume);
+            if px <= self.layout.volume_height {
+                let y = (area.top + area.height - px) as f32;
+                stroke_hline(&mut dt, left, right, y, color, 2.0);
+            }
+        }
+        if let Some(volume) = level {
+            let px = self.volume_scale.volume_to_px(volume);
+            let y = (area.top + area.height - px) as f32 + 0.5;
+            stroke_hline(&mut dt, left, right, y, color, 1.0);
+            let text = volume.to_string();
+            let width = self.text_width(&text, LABEL_FONT) + 10_f32;
+            self.draw_volume_label(&mut dt, &text, left + 2_f32, width, y);
+        }
+        self.dt = dt;
     }
 
     /// One bar standing on the bottom of the candles area.

@@ -113,7 +113,7 @@ fn main() {
         logs_manager.consume();
 
         let mods = Modifiers::read(&window);
-        let commands = input.read(&window, mods, |y| renderer.px_to_price(y));
+        let commands = input.read(&window, mods, |x, y| renderer.click_target(x, y));
         let mut screen = Screen {
             renderer: &mut renderer,
             logs: &mut logs_manager,
@@ -129,16 +129,17 @@ fn main() {
             logs_manager.status(),
             app.interval,
             &app.alerts,
+            &app.volume_alerts,
             mods.ctrl,
             force_redraw,
         );
 
-        let mouse_y = window
+        let mouse = window
             .get_mouse_pos(MouseMode::Discard)
-            .map(|(_x, y)| y as i32);
+            .map(|(x, y)| (x as i32, y as i32));
         let pixels_buffer = renderer.compose(
             &app.trader,
-            mouse_y,
+            mouse,
             mods.ctrl,
             mods.shift,
             logs_manager.recent_log(Timestamp::now()),

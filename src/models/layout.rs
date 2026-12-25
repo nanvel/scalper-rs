@@ -72,7 +72,32 @@ impl Layout {
         }
     }
 
+    /// Height of a point above the bottom of the volume pane, or `None` outside the pane.
+    pub fn volume_px(&self, x: i32, y: i32) -> Option<i32> {
+        let area = self.candles_area;
+        let px = area.top + area.height - y;
+        let inside = (area.left..area.left + area.width).contains(&x)
+            && (1..=self.volume_height).contains(&px);
+        inside.then_some(px)
+    }
+
     pub fn center_px(&self) -> i32 {
         (self.candles_area.height - 80) / 2
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Layout;
+
+    #[test]
+    fn volume_px_covers_only_the_volume_pane() {
+        let layout = Layout::new(800, 600);
+        assert_eq!(layout.volume_px(0, 575), Some(1));
+        assert_eq!(layout.volume_px(549, 496), Some(80));
+        assert_eq!(layout.volume_px(0, 495), None);
+        assert_eq!(layout.volume_px(0, 576), None);
+        assert_eq!(layout.volume_px(550, 500), None);
+        assert_eq!(layout.volume_px(-1, 500), None);
     }
 }

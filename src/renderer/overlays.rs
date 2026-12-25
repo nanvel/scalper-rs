@@ -73,7 +73,14 @@ pub(crate) fn cursor_action(
     }
 }
 
-fn stroke_hline(dt: &mut DrawTarget, x1: f32, x2: f32, y: f32, color: Color, width: f32) {
+pub(super) fn stroke_hline(
+    dt: &mut DrawTarget,
+    x1: f32,
+    x2: f32,
+    y: f32,
+    color: Color,
+    width: f32,
+) {
     let mut pb = PathBuilder::new();
     pb.move_to(x1, y);
     pb.line_to(x2, y);
@@ -141,6 +148,43 @@ impl Renderer {
             .clamp(area.top as f32, bottom as f32 - LABEL_HEIGHT)
             .round();
         self.draw_label(dt, &text, right - width, top, width, color, cs.background);
+    }
+
+    /// Previews the volume alert a Shift+click in the volume pane would set.
+    pub(super) fn draw_volume_cursor(&self, dt: &mut DrawTarget, x: i32, y: i32) {
+        let Some(volume) = self.click_target(x, y).volume.filter(|v| !v.is_zero()) else {
+            return;
+        };
+        let area = self.layout.candles_area;
+        let left = area.left as f32;
+        let right = (area.left + area.width) as f32;
+        let yf = y as f32 + 0.5;
+        stroke_hline(dt, left, right, yf, self.color_schema.alert, 1.0);
+
+        let text = format!("VOL ALERT {volume}");
+        let width = self.text_width(&text, LABEL_FONT) + 10_f32;
+        self.draw_volume_label(dt, &text, right - width - 2_f32, width, yf);
+    }
+
+    /// A label on an alert line at `y`, kept inside the volume pane.
+    pub(super) fn draw_volume_label(
+        &self,
+        dt: &mut DrawTarget,
+        text: &str,
+        left: f32,
+        width: f32,
+        y: f32,
+    ) {
+        let area = self.layout.candles_area;
+        let bottom = (area.top + area.height) as f32;
+        let top = (y - LABEL_HEIGHT / 2_f32)
+            .clamp(
+                bottom - self.layout.volume_height as f32,
+                bottom - LABEL_HEIGHT,
+            )
+            .round();
+        let cs = &self.color_schema;
+        self.draw_label(dt, text, left, top, width, cs.alert, cs.background);
     }
 
     /// Key bindings panel over the middle of the window, toggled with `H`.
@@ -396,10 +440,10 @@ mod tests {
     #[test]
     fn help_rows_list_bindings_then_notes() {
         let rows = help_rows();
-        assert_eq!(rows.len(), 17);
+        assert_eq!(rows.len(), 18);
         assert_eq!(rows[0], ("+  /  -", "market buy / sell (lot x multiplier)"));
-        assert_eq!(rows[13], ("Esc", "exit"));
-        assert_eq!(rows[14], ("", ""));
-        assert_eq!(rows[16], ("Theme", "auto switches 06:00 / 20:00 local"));
+        assert_eq!(rows[14], ("Esc", "exit"));
+        assert_eq!(rows[15], ("", ""));
+        assert_eq!(rows[17], ("Theme", "auto switches 06:00 / 20:00 local"));
     }
 }
