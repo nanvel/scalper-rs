@@ -2,12 +2,13 @@
 //! (`Input`), and how commands change the app (`App`).
 
 use crate::actions::{drain_orders, exit_position};
-use crate::bindings::{BINDINGS, Trigger};
+use crate::bindings::{BINDINGS, ClickArea, Trigger};
 use crate::exchanges::Exchange;
 use crate::models::{
-    AlertTriggerType, Alerts, Interval, Log, LogLevel, LogManager, Order, SharedState, Sound,
+    AlertTriggerType, Alerts, Candle, Interval, Log, LogLevel, LogManager, Order, SharedState,
+    Sound, VolumeAlerts,
 };
-use crate::renderer::Renderer;
+use crate::renderer::{ClickTarget, Renderer};
 use crate::trader::Trader;
 use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Window};
 use rust_decimal::Decimal;
@@ -22,6 +23,8 @@ pub enum Command {
     Limit(Decimal),
     Stop(Decimal),
     AddAlert(Decimal),
+    /// Volume alert for the interval on screen.
+    SetVolumeAlert(Decimal),
     CancelAll,
     /// Index into the configured lot multipliers.
     SetLotMultiplier(usize),
@@ -64,6 +67,29 @@ impl Modifiers {
     }
 }
 
+/// The command a click on `target` gives for this trigger, if it matches.
+fn click_command(trigger: &Trigger, target: ClickTarget, mods: Modifiers) -> Option<Command> {
+    let Trigger::Click {
+        area,
+        ctrl,
+        shift,
+        command,
+    } = *trigger
+    else {
+        return None;
+    };
+    if ctrl != mods.ctrl || shift != mods.shift {
+        return None;
+    }
+    let value = match area {
+        ClickArea::Any => target.price,
+        ClickArea::Chart if target.volume.is_none() => target.price,
+        ClickArea::Chart => return None,
+        ClickArea::Volume => target.volume?,
+    };
+    Some(command(value))
+}
+
 /// Turns window input into commands. Remembers the mouse button between frames so a
 /// click fires once.
 #[derive(Default)]
@@ -72,19 +98,19 @@ pub struct Input {
 }
 
 impl Input {
-    /// This frame's commands, in the order they apply. `px_to_price` maps the cursor's y
-    /// to a price.
+    /// This frame's commands, in the order they apply. `click_target` maps the
+    /// cursor's position to what is under it.
     pub fn read(
         &mut self,
         window: &Window,
         mods: Modifiers,
-        px_to_price: impl Fn(i32) -> Decimal,
+        click_target: impl Fn(i32, i32) -> ClickTarget,
     ) -> Vec<Command> {
         let left_pressed = window.get_mouse_down(MouseButton::Left);
-        let click_price = if left_pressed && !self.left_was_pressed {
+        let clicked = if left_pressed && !self.left_was_pressed {
             window
                 .get_mouse_pos(MouseMode::Clamp)
-                .map(|(_x, y)| px_to_price(y as i32))
+                .map(|(x, y)| click_target(x as i32, y as i32))
         } else {
             None
         };
@@ -102,17 +128,8 @@ impl Input {
                         commands.push(command);
                     }
                 }
-                Trigger::Click {
-                    ctrl,
-                    shift,
-                    command,
-                } => {
-                    if let Some(price) = click_price
-                        && ctrl == mods.ctrl
-                        && shift == mods.shift
-                    {
-                        commands.push(command(price));
-                    }
+                Trigger::Click { .. } => {
+                    commands.extend(clicked.and_then(|t| click_command(trigger, t, mods)));
                 }
             }
         }
@@ -159,6 +176,7 @@ impl View for Screen<'_> {
 pub struct App {
     pub trader: Trader,
     pub alerts: Alerts,
+    pub volume_alerts: VolumeAlerts,
     pub interval: Interval,
     shared_state: SharedState,
     logs_sender: Sender<Log>,
@@ -175,6 +193,7 @@ impl App {
         Self {
             trader,
             alerts: Alerts::new(),
+            volume_alerts: VolumeAlerts::default(),
             interval,
             shared_state,
             logs_sender,
@@ -191,7 +210,16 @@ impl App {
         drained.any
     }
 
-    /// Fires price alerts crossed by the current bid / ask. Returns whether any fired.
+    /// The last candle, or `None` while the candles are not of the interval on screen.
+    fn current_candle(&self) -> Option<Candle> {
+        let candles = self.shared_state.candles.read();
+        (candles.interval == self.interval)
+            .then(|| candles.last())
+            .flatten()
+    }
+
+    /// Fires price alerts crossed by the current bid / ask, and the volume alert reached by
+    /// the current candle. Returns whether any fired.
     pub fn scan_alerts(&mut self) -> bool {
         let mut fired = false;
         if let (Some(bid), Some(ask)) = (self.trader.bid, self.trader.ask) {
@@ -203,6 +231,22 @@ impl App {
                 );
                 fired = true;
             }
+        }
+        // Only a live candle: reloaded history may still end on a past one.
+        let live = self.shared_state.candles.read().online;
+        if live
+            && let Some(candle) = self.current_candle()
+            && let Some(volume) = self.volume_alerts.scan(self.interval, &candle)
+        {
+            self.log(
+                LogLevel::Info,
+                format!(
+                    "Volume alert triggered at {volume} ({})",
+                    self.interval.slug()
+                ),
+                Some(Sound::Alert),
+            );
+            fired = true;
         }
         fired
     }
@@ -286,11 +330,22 @@ impl App {
                 self.alerts.add_alert(price, trigger);
                 true
             }
+            Command::SetVolumeAlert(volume) => {
+                let Some(candle) = self.current_candle() else {
+                    return false;
+                };
+                if volume <= Decimal::ZERO {
+                    return false;
+                }
+                self.volume_alerts.set(self.interval, volume, &candle);
+                true
+            }
             Command::CancelAll => {
                 for o in self.trader.get_open_orders() {
                     exchange.cancel_order(o.clone());
                 }
                 self.alerts.clear();
+                self.volume_alerts.clear();
                 true
             }
             Command::SetLotMultiplier(index) => {
@@ -358,7 +413,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::models::orders::tests::{dec, order};
-    use crate::models::{OrderSide, OrderStatus, OrderType, Orders};
+    use crate::models::{OrderSide, OrderStatus, OrderType, Orders, Timestamp};
     use crate::test_support::{RecordingExchange, filled, symbol, trader};
     use std::sync::mpsc;
 
@@ -412,6 +467,22 @@ mod tests {
 
         fn logs(&self) -> Vec<Log> {
             self.logs.try_iter().collect()
+        }
+
+        /// Pushes to the shared candles, which stay on 1M: the exchange double does not
+        /// switch them.
+        fn push_candle(&self, open_time_s: u64, volume: &str) {
+            let mut candles = self.app.shared_state.candles.write();
+            candles.online = true;
+            candles.push(Candle {
+                open_time: Timestamp::from_seconds(open_time_s),
+                open: dec("100"),
+                high: dec("100"),
+                low: dec("100"),
+                close: dec("100"),
+                volume: dec(volume),
+                taker_buy_volume: Decimal::ZERO,
+            });
         }
     }
 
@@ -509,6 +580,113 @@ mod tests {
         );
         assert!(!redraw);
         assert!(app.alerts.alerts.is_empty());
+    }
+
+    #[test]
+    fn volume_alert_fires_once_with_sound() {
+        let mut f = Fixture::new(trader(), true);
+        f.push_candle(60, "50");
+        assert!(f.apply(&[Command::SetVolumeAlert(dec("100"))]));
+        assert!(!f.app.scan_alerts());
+
+        f.push_candle(60, "100");
+        assert!(f.app.scan_alerts());
+        assert!(!f.app.scan_alerts());
+        let logs = f.logs();
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].message, "Volume alert triggered at 100 (1M)");
+        assert!(matches!(logs[0].sound, Some(Sound::Alert)));
+    }
+
+    #[test]
+    fn volume_alert_does_not_need_bid_and_ask() {
+        let mut f = Fixture::new(trader(), true);
+        f.app.trader.set_market(None, None, false);
+        f.push_candle(60, "50");
+        f.apply(&[Command::SetVolumeAlert(dec("100"))]);
+        f.push_candle(60, "100");
+        assert!(f.app.scan_alerts());
+    }
+
+    #[test]
+    fn volume_alert_ignores_candles_of_another_interval() {
+        let mut f = Fixture::new(trader(), true);
+        f.push_candle(60, "50");
+        f.apply(&[Command::SetVolumeAlert(dec("100")), Command::IntervalUp]);
+        f.push_candle(60, "200");
+
+        assert!(!f.app.scan_alerts());
+        assert!(!f.apply(&[Command::SetVolumeAlert(dec("500"))]));
+        assert_eq!(f.app.volume_alerts.level(Interval::M5), None);
+        assert_eq!(f.app.volume_alerts.level(Interval::M1), Some(dec("100")));
+
+        // Back on 1M, the level reached in the meantime fires.
+        f.apply(&[Command::IntervalDown]);
+        assert!(f.app.scan_alerts());
+    }
+
+    /// Reloaded history can end on a past candle until the stream sends the live one.
+    #[test]
+    fn volume_alert_waits_for_a_live_candle() {
+        let mut f = Fixture::new(trader(), true);
+        f.push_candle(120, "2");
+        f.apply(&[Command::SetVolumeAlert(dec("100"))]);
+
+        f.app.shared_state.candles.write().clear(Interval::M1);
+        f.push_candle(60, "500");
+        f.app.shared_state.candles.write().online = false;
+        assert!(!f.app.scan_alerts());
+        assert_eq!(f.app.volume_alerts.level(Interval::M1), Some(dec("100")));
+
+        f.push_candle(120, "100");
+        assert!(f.app.scan_alerts());
+    }
+
+    #[test]
+    fn volume_alert_needs_candles_and_a_positive_volume() {
+        let mut f = Fixture::new(trader(), true);
+        assert!(!f.apply(&[Command::SetVolumeAlert(dec("100"))]));
+        f.push_candle(60, "50");
+        assert!(!f.apply(&[Command::SetVolumeAlert(Decimal::ZERO)]));
+        assert_eq!(f.app.volume_alerts.level(Interval::M1), None);
+    }
+
+    #[test]
+    fn cancel_all_clears_volume_alerts() {
+        let mut f = Fixture::new(trader(), true);
+        f.push_candle(60, "50");
+        f.apply(&[Command::SetVolumeAlert(dec("100"))]);
+        assert!(f.apply(&[Command::CancelAll]));
+        assert_eq!(f.app.volume_alerts.level(Interval::M1), None);
+    }
+
+    #[test]
+    fn clicks_route_by_area() {
+        let commands = |ctrl, shift, volume: Option<&str>| -> Vec<Command> {
+            let target = ClickTarget {
+                price: dec("100"),
+                volume: volume.map(dec),
+            };
+            BINDINGS
+                .iter()
+                .flat_map(|b| b.triggers)
+                .filter_map(|t| click_command(t, target, Modifiers { ctrl, shift }))
+                .collect()
+        };
+        let price = dec("100");
+        assert_eq!(commands(false, true, None), [Command::AddAlert(price)]);
+        assert_eq!(
+            commands(false, true, Some("1250")),
+            [Command::SetVolumeAlert(dec("1250"))]
+        );
+        // Before candles load: `App` ignores it, and it is not a price alert either.
+        assert_eq!(
+            commands(false, true, Some("0")),
+            [Command::SetVolumeAlert(Decimal::ZERO)]
+        );
+        assert_eq!(commands(true, false, Some("1250")), [Command::Limit(price)]);
+        assert_eq!(commands(true, true, Some("1250")), [Command::Stop(price)]);
+        assert_eq!(commands(false, false, Some("1250")), []);
     }
 
     #[test]

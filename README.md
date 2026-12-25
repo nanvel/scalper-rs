@@ -50,6 +50,7 @@ Usage (the same list is shown in the app with `H`):
 - `Ctrl + LBC (Left Button Click)` - limit order (Ctrl also locks the view)
 - `Ctrl + Shift + LBC` - stop order
 - `Shift + LBC` - price alert (enable sound in config)
+- `Shift + LBC` in the volume pane - volume alert for the current interval (fires once, on the current candle only)
 - `C` - cancel all orders, clear alerts
 - `Backspace` - dismiss the red status box (stop-loss hit, no fills)
 - `Shift + Up/Down` - zoom price out / in

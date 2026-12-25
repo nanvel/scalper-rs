@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Volume alerts: Shift+click in the volume pane sets a level for the current interval; it fires once, when the current
+  candle's volume reaches it. `C` clears them along with price alerts
+
 ### Changed
 
 - Volume bars show the taker buy/sell imbalance: a dim bar for the total volume with a solid bar for the imbalance,

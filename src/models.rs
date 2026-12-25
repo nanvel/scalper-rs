@@ -14,6 +14,7 @@ mod shared_state;
 mod sound;
 mod symbol;
 mod timestamp;
+mod volume_alerts;
 
 pub use alerts::{AlertTriggerType, Alerts};
 pub use candles::{Candle, CandlesState, SharedCandlesState};
@@ -32,3 +33,4 @@ pub use shared_state::SharedState;
 pub use sound::Sound;
 pub use symbol::Symbol;
 pub use timestamp::Timestamp;
+pub use volume_alerts::VolumeAlerts;

@@ -4,7 +4,7 @@
 //! One `Renderer`, with its `impl` split by area:
 //! `candles`, `order_book`, `order_flow` (panels), `orders` (price axis, position tags),
 //! `status` (status bar), `overlays` (cursor, lock tag, toast, help), `scale` (price <-> pixel,
-//! zoom) and `text` (glyph widths, labels, formatting).
+//! zoom), `volume_scale` (volume <-> pixel) and `text` (glyph widths, labels, formatting).
 
 mod candles;
 mod order_book;
@@ -14,15 +14,25 @@ mod overlays;
 mod scale;
 mod status;
 mod text;
+mod volume_scale;
 
 use crate::models::{
-    Alerts, ColorSchema, Interval, Layout, Log, SharedState, Status, Theme, Timestamp,
+    Alerts, ColorSchema, Interval, Layout, Log, SharedState, Status, Theme, Timestamp, VolumeAlerts,
 };
 use crate::trader::Trader;
 use font_kit::font::Font;
 use raqote::DrawTarget;
 use rust_decimal::Decimal;
 use text::GlyphAdvances;
+use volume_scale::VolumeScale;
+
+/// What is under the cursor when it clicks.
+#[derive(Debug, Clone, Copy)]
+pub struct ClickTarget {
+    pub price: Decimal,
+    /// Set only in the volume pane; zero there until candles load.
+    pub volume: Option<Decimal>,
+}
 
 pub struct Renderer {
     dt: DrawTarget,
@@ -36,6 +46,8 @@ pub struct Renderer {
     center_price: Decimal,
     px_per_tick: Decimal,
     tick_size: Decimal,
+    /// As of the last drawn volume bars; empty while there are no candles.
+    volume_scale: VolumeScale,
     color_schema: ColorSchema,
     /// The configured theme (may be `Auto`) and what it resolved to last time it was checked.
     theme: Theme,
@@ -64,6 +76,7 @@ impl Renderer {
             center_price: Decimal::ZERO,
             px_per_tick: Decimal::from(1),
             tick_size,
+            volume_scale: VolumeScale::default(),
             color_schema: ColorSchema::for_theme(resolved_theme),
             theme,
             resolved_theme,
@@ -97,6 +110,7 @@ impl Renderer {
         status: Status,
         interval: Interval,
         alerts: &Alerts,
+        volume_alerts: &VolumeAlerts,
         locked: bool,
         force_redraw: bool,
     ) {
@@ -109,6 +123,7 @@ impl Renderer {
         if let Some(last_candle) = shared_state.candles.read().last() {
             price = last_candle.close;
         } else {
+            self.volume_scale = VolumeScale::default();
             return;
         }
         if self.center_price == Decimal::ZERO {
@@ -131,6 +146,7 @@ impl Renderer {
                 &shared_state.open_interest.read(),
                 scale_step,
                 &interval,
+                volume_alerts,
             );
             self.candles_updated = candles_updated;
         }
@@ -156,7 +172,7 @@ impl Renderer {
     pub fn compose(
         &mut self,
         trader: &Trader,
-        mouse_y: Option<i32>,
+        mouse: Option<(i32, i32)>,
         ctrl: bool,
         shift: bool,
         recent_log: Option<&Log>,
@@ -164,8 +180,11 @@ impl Renderer {
         let mut frame = std::mem::replace(&mut self.frame, DrawTarget::new(0, 0));
         frame.get_data_mut().copy_from_slice(self.dt.get_data());
         self.draw_position(&mut frame, trader);
-        if let Some(y) = mouse_y {
+        if let Some((x, y)) = mouse {
             self.draw_cursor(&mut frame, trader, y, ctrl, shift);
+            if shift && !ctrl {
+                self.draw_volume_cursor(&mut frame, x, y);
+            }
         }
         if ctrl {
             self.draw_lock_tag(&mut frame);
@@ -193,6 +212,16 @@ impl Renderer {
             self.resolved_theme = resolved;
             self.color_schema = ColorSchema::for_theme(resolved);
             self.force_redraw = true;
+        }
+    }
+
+    pub fn click_target(&self, x: i32, y: i32) -> ClickTarget {
+        ClickTarget {
+            price: self.px_to_price(y),
+            volume: self
+                .layout
+                .volume_px(x, y)
+                .map(|px| self.volume_scale.px_to_volume(px)),
         }
     }
 
