@@ -31,6 +31,8 @@ pub struct KlineData {
     pub close: Decimal,
     #[serde(rename = "v")]
     pub volume: Decimal,
+    #[serde(rename = "V")]
+    pub taker_buy_volume: Decimal,
 }
 
 impl KlineData {
@@ -42,12 +44,14 @@ impl KlineData {
             low: self.low,
             close: self.close,
             volume: self.volume,
+            taker_buy_volume: self.taker_buy_volume,
         }
     }
 }
 
 /// Parses the rows of a REST `klines` response
-/// (`[openTime, "open", "high", "low", "close", "volume", ...]`).
+/// (`[openTime, "open", "high", "low", "close", "volume", closeTime, "quoteVolume", trades,
+/// "takerBuyVolume", ...]`).
 /// Any malformed row fails the whole response, so callers never get history with holes.
 pub fn parse_kline_rows(rows: &[Value]) -> Result<Vec<Candle>> {
     rows.iter()
@@ -67,6 +71,7 @@ fn parse_kline_row(row: &Value) -> Option<Candle> {
         low: decimal(3)?,
         close: decimal(4)?,
         volume: decimal(5)?,
+        taker_buy_volume: decimal(9)?,
     })
 }
 
@@ -113,6 +118,7 @@ mod tests {
         assert_eq!(c.low, Decimal::from(90));
         assert_eq!(c.close, Decimal::from(105));
         assert_eq!(c.volume, Decimal::new(125, 1));
+        assert_eq!(c.taker_buy_volume, Decimal::from(6));
     }
 
     #[test]
@@ -147,7 +153,7 @@ mod tests {
     }
 
     fn event(open: Value) -> Value {
-        json!({"e":"kline","E":1700000001000u64,"s":"BTCUSDT","k":{"t":1700000000000u64,"T":1700000059999u64,"i":"1m","o":open,"h":"110","l":"90","c":"105","v":"12.5","x":false}})
+        json!({"e":"kline","E":1700000001000u64,"s":"BTCUSDT","k":{"t":1700000000000u64,"T":1700000059999u64,"i":"1m","o":open,"h":"110","l":"90","c":"105","v":"12.5","V":"6","x":false}})
     }
 
     #[test]
@@ -158,6 +164,7 @@ mod tests {
         assert_eq!(c.open_time, Timestamp::from_milliseconds(1700000000000));
         assert_eq!(c.open, Decimal::new(1005, 1));
         assert_eq!(c.volume, Decimal::new(125, 1));
+        assert_eq!(c.taker_buy_volume, Decimal::from(6));
     }
 
     #[test]

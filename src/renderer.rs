@@ -46,8 +46,6 @@ pub struct Renderer {
     order_book_updated: Timestamp,
     order_flow_updated: Timestamp,
     force_redraw: bool,
-    balance: [Option<Decimal>; 100],
-    balance_ts: Timestamp,
 }
 
 impl Renderer {
@@ -75,8 +73,6 @@ impl Renderer {
             order_book_updated: Timestamp::from(0),
             order_flow_updated: Timestamp::from(0),
             force_redraw: true,
-            balance: [None; 100],
-            balance_ts: Timestamp::now(),
         }
     }
 
@@ -145,19 +141,7 @@ impl Renderer {
         }
 
         if self.order_flow_updated != order_flow_updated || self.force_redraw {
-            {
-                let order_flow_state = shared_state.order_flow.read();
-                let balance = order_flow_state.get_balance();
-                if order_flow_state.updated.seconds() / 60 > self.balance_ts.seconds() / 60 {
-                    for i in (1..self.balance.len()).rev() {
-                        self.balance[i] = self.balance[i - 1];
-                    }
-                    self.balance[0] = Some(balance);
-                    self.balance_ts = order_flow_updated;
-                }
-                self.draw_order_flow(&order_flow_state);
-                self.draw_order_flow_balance(balance);
-            }
+            self.draw_order_flow(&shared_state.order_flow.read());
             self.order_flow_updated = order_flow_updated;
         }
 
