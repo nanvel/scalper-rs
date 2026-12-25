@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Volume bars show the taker buy/sell imbalance: a dim bar for the total volume with a solid bar for the imbalance,
+  green when taker buys lead and red when taker sells do
 - An unknown exchange name (`--exchange` or `exchange` in the config) fails at startup with the list of valid names
 
 ### Fixed
@@ -18,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Volume balance widget in the bottom right corner; the order flow panel now uses the full height
 - `gateio_usd_futures` exchange; only Binance (USD futures, spot, US spot) is supported. To add another exchange, ask
   a coding agent to implement it (see `src/exchanges/README.md`)
 

@@ -14,11 +14,18 @@ pub struct Candle {
     pub low: Decimal,
     pub close: Decimal,
     pub volume: Decimal,
+    /// The part of `volume` where the buyer was the taker (the seller was the maker).
+    pub taker_buy_volume: Decimal,
 }
 
 impl Candle {
     pub fn is_bullish(&self) -> bool {
         self.close > self.open
+    }
+
+    /// Taker buy minus taker sell volume: positive when buyers were the aggressors.
+    pub fn taker_imbalance(&self) -> Decimal {
+        self.taker_buy_volume * Decimal::TWO - self.volume
     }
 }
 
@@ -121,6 +128,7 @@ impl CandlesState {
             let mut high: Decimal = last_candle.high;
             let mut low: Decimal = last_candle.low;
             let mut volume: Decimal = Decimal::zero();
+            let mut taker_buy_volume: Decimal = Decimal::zero();
             let open_time = Timestamp::from_seconds(
                 last_candle.open_time.seconds() / interval.seconds() as u64
                     * interval.seconds() as u64,
@@ -137,6 +145,7 @@ impl CandlesState {
                     low = c.low;
                 }
                 volume += c.volume;
+                taker_buy_volume += c.taker_buy_volume;
                 open = c.open;
             }
 
@@ -147,6 +156,7 @@ impl CandlesState {
                 low,
                 close: last_candle.close,
                 volume,
+                taker_buy_volume,
             })
         } else {
             None
@@ -178,6 +188,7 @@ mod tests {
             low: Decimal::from_str(low).unwrap(),
             close: Decimal::from_str(close).unwrap(),
             volume: Decimal::from_str(volume).unwrap(),
+            taker_buy_volume: Decimal::from_str(volume).unwrap() / Decimal::from(4),
         }
     }
 
@@ -243,6 +254,8 @@ mod tests {
             aggregated_candle.volume,
             Decimal::from_str("4500.0").unwrap()
         );
+        assert_eq!(aggregated_candle.taker_buy_volume, Decimal::from(1125));
+        assert_eq!(aggregated_candle.taker_imbalance(), Decimal::from(-2250));
     }
 
     fn candle_at(seconds: u64) -> Candle {
@@ -253,6 +266,7 @@ mod tests {
             low: Decimal::from(1),
             close: Decimal::from(1),
             volume: Decimal::from(1),
+            taker_buy_volume: Decimal::from(1),
         }
     }
 

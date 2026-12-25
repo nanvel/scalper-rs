@@ -1,5 +1,5 @@
 use super::Renderer;
-use crate::models::{Candle, CandlesState, Interval, OpenInterestState};
+use crate::models::{Candle, CandlesState, Color, Interval, OpenInterestState};
 use f64_fixed::to_fixed_string;
 use raqote::{
     DrawOptions, LineCap, LineJoin, PathBuilder, Point, SolidSource, Source, StrokeStyle,
@@ -9,6 +9,10 @@ use rust_decimal::prelude::ToPrimitive;
 
 const CANDLE_WIDTH: i32 = 15;
 const BODY_WIDTH: i32 = 11;
+/// Width of the volume and open interest bars, side by side under each candle.
+const VOLUME_BAR_WIDTH: i32 = 3;
+/// Distance from the volume bar's left edge to the open interest bar's.
+const OI_BAR_OFFSET: i32 = 6;
 
 /// Volume and open interest extremes over the visible candles, used to scale the bars.
 struct VolumeRange {
@@ -148,7 +152,9 @@ impl Renderer {
         }
     }
 
-    /// Volume (candle colour) and open interest bars along the bottom of the candles area.
+    /// Volume and open interest bars along the bottom of the candles area. The volume bar is
+    /// dim up to the total, and solid up to the taker buy/sell imbalance, on the same scale;
+    /// green when taker buys lead, red when taker sells do.
     fn draw_volume_bars(
         &mut self,
         candles: &[Candle],
@@ -174,12 +180,6 @@ impl Renderer {
             for (i, candle) in candles.iter().rev().enumerate().take(limit as usize) {
                 let x = self.candle_x(i);
 
-                // Compute bar height proportional to volume
-                let bar_height = ((candle.volume / range.max_volume) * vh_dec)
-                    .to_i32()
-                    .unwrap_or(0)
-                    .max(1);
-
                 let oi_height = if range.has_oi() {
                     (((open_interest_state
                         .get(&candle.open_time)
@@ -193,30 +193,50 @@ impl Renderer {
                     0
                 };
 
-                let bar_top = (area.top + area.height) - bar_height;
                 let bar_left = x - (BODY_WIDTH / 2);
-
-                let vol_color = self.candle_color(candle);
-
-                let mut pb = PathBuilder::new();
-                pb.rect(bar_left as f32, bar_top as f32, 3., bar_height as f32);
-                let path = pb.finish();
-                self.dt
-                    .fill(&path, &Source::Solid(vol_color), &DrawOptions::new());
+                let imbalance = candle.taker_imbalance();
+                let (total_color, imbalance_color) = if imbalance >= Decimal::ZERO {
+                    (
+                        self.color_schema.volume_buy,
+                        self.color_schema.bullish_candle,
+                    )
+                } else {
+                    (
+                        self.color_schema.volume_sell,
+                        self.color_schema.bearish_candle,
+                    )
+                };
+                let bar_height =
+                    |volume: Decimal| ((volume / range.max_volume) * vh_dec).to_i32().unwrap_or(0);
+                let total_height = bar_height(candle.volume).max(1);
+                let imbalance_height = bar_height(imbalance.abs());
+                self.draw_volume_bar(bar_left, total_height, total_color);
+                if imbalance_height > 0 {
+                    self.draw_volume_bar(bar_left, imbalance_height, imbalance_color);
+                }
 
                 if oi_height > 0 {
-                    let oi_top = (area.top + area.height) - oi_height;
-                    let mut pb = PathBuilder::new();
-                    pb.rect((bar_left + 6) as f32, oi_top as f32, 3., oi_height as f32);
-                    let path = pb.finish();
-                    self.dt.fill(
-                        &path,
-                        &Source::Solid(self.color_schema.open_interest.into()),
-                        &DrawOptions::new(),
+                    self.draw_volume_bar(
+                        bar_left + OI_BAR_OFFSET,
+                        oi_height,
+                        self.color_schema.open_interest,
                     );
                 }
             }
         }
+    }
+
+    /// One bar standing on the bottom of the candles area.
+    fn draw_volume_bar(&mut self, left: i32, height: i32, color: Color) {
+        let area = self.layout.candles_area;
+        self.dt.fill_rect(
+            left as f32,
+            (area.top + area.height - height) as f32,
+            VOLUME_BAR_WIDTH as f32,
+            height as f32,
+            &Source::Solid(color.into()),
+            &DrawOptions::new(),
+        );
     }
 
     /// Full-width line at the last close.
