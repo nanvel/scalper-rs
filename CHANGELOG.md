@@ -11,12 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Volume alerts: Shift+click in the volume pane sets a level for the current interval; it fires once, when the current
   candle's volume reaches it. `C` clears them along with price alerts
-- Vertical time dividers through the candles and volume bars: every 5 minutes on 1m, 20 minutes on 5m, 1 hour on 15m,
-  4 hours on 1h
+- Vertical crosshair line at the cursor, through the nearest candle and its volume bars
 
 ### Changed
 
 - The volume pane grows with the window: 15% of the chart height, from 80 to 240 pixels
+- Volume bars are wider and open interest bars thinner
 - Volume bars show the taker buy/sell imbalance: a dim bar for the total volume with a solid bar for the imbalance,
   green when taker buys lead and red when taker sells do
 - An unknown exchange name (`--exchange` or `exchange` in the config) fails at startup with the list of valid names

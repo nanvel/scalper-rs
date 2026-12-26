@@ -22,7 +22,7 @@ pub use color::Color;
 pub use color_schema::{ColorSchema, Theme};
 pub use config::Config;
 pub use interval::Interval;
-pub use layout::Layout;
+pub use layout::{Area, Layout};
 pub use logs::Status;
 pub use logs::{Log, LogLevel, LogManager};
 pub use open_interest::{OpenInterestState, SharedOpenInterestState};
