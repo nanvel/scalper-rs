@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `0` cancels all open orders before it flattens the position
+
+### Fixed
+
+- Closing a position with a limit, stop or market order no longer leaves a small rest (or overshoots) when the price
+  has moved since the entry: an order within half a lot of closing the position is sized to close it exactly
+- `0`, the stop-loss and the shutdown cleanup wait for open orders to be canceled before closing the position, and
+  retry once if Binance rejects the close (`-2022 ReduceOnly Order is rejected`)
+
 ## [1.3.0] - 2026-12-26
 
 ### Added

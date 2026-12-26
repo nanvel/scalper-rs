@@ -26,13 +26,12 @@ pub fn drain_orders(rx: &Receiver<Order>, trader: &mut Trader) -> Drained {
     drained
 }
 
-/// Cancel every open order, then send the reduce-only flatten order if there is a position.
+/// Cancel every open order, then close the position, if there is anything to do.
 pub fn exit_position(trader: &Trader, exchange: &dyn Exchange) {
-    for o in trader.get_open_orders() {
-        exchange.cancel_order(o.clone());
-    }
-    if let Some(new_order) = trader.flat() {
-        exchange.place_order(new_order);
+    let open_orders: Vec<Order> = trader.get_open_orders().into_iter().cloned().collect();
+    let position = trader.get_position();
+    if !open_orders.is_empty() || !position.is_zero() {
+        exchange.exit_position(open_orders, position);
     }
 }
 

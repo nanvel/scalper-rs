@@ -72,7 +72,7 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         keys: "0",
-        description: "flatten the position",
+        description: "cancel all orders, flatten the position",
         triggers: &[key(Key::Key0, Command::Flat)],
     },
     Binding {

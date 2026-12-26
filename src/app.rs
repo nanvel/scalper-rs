@@ -300,7 +300,7 @@ impl App {
                 false
             }
             Command::Flat => {
-                place(self.trader.flat());
+                exit_position(&self.trader, exchange);
                 false
             }
             Command::Reverse => {
@@ -530,6 +530,22 @@ mod tests {
         assert_eq!(*qty, dec("2"));
         assert!(*reduce_only);
         assert!(f.logs().is_empty());
+    }
+
+    #[test]
+    fn flat_cancels_open_orders() {
+        let mut t = long("2");
+        t.consume_order(order(
+            "L1",
+            OrderSide::Sell,
+            OrderStatus::Pending,
+            "0",
+            false,
+        ));
+        let mut f = Fixture::new(t, true);
+        f.apply(&[Command::Flat]);
+        assert_eq!(*f.exchange.canceled.lock(), vec!["L1".to_string()]);
+        assert_eq!(f.exchange.placed.lock().len(), 1);
     }
 
     #[test]

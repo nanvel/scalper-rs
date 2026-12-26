@@ -1,3 +1,4 @@
+use super::exit::ExitClient;
 use crate::exchanges::binance_base::auth::{build_signed_query, get_timestamp};
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
 use crate::exchanges::binance_base::rest::BinanceRest;
@@ -437,6 +438,26 @@ impl BinanceClient {
         self.send_signed::<ListenKey>(Method::PUT, "/fapi/v1/listenKey", vec![])
             .await?;
         Ok(())
+    }
+}
+
+impl ExitClient for BinanceClient {
+    async fn cancel(&self, order: &Order) -> Result<Order> {
+        if order.order_type == OrderType::Stop {
+            return self.cancel_stop_order(order).await;
+        }
+        match self.cancel_order(order).await {
+            Ok(canceled) => Ok(canceled),
+            // It may have filled before the cancel arrived.
+            Err(e) => match self.get_order(&order.id).await {
+                Ok(fetched) if fetched.order_status != OrderStatus::Pending => Ok(fetched),
+                _ => Err(e),
+            },
+        }
+    }
+
+    async fn place(&self, order: NewOrder) -> Result<Order> {
+        self.place_order(order).await
     }
 }
 

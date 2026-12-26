@@ -3,7 +3,7 @@ use rust_decimal::Decimal;
 use std::collections::VecDeque;
 use std::fmt::Display;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum OrderSide {
     Buy,
     Sell,
@@ -23,7 +23,7 @@ pub enum OrderStatus {
     Canceled,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct NewOrder {
     pub order_type: OrderType,
     pub order_side: OrderSide,
@@ -31,6 +31,26 @@ pub struct NewOrder {
     pub price: Option<Decimal>,
     /// Only reduce the current position, never open or increase one.
     pub reduce_only: bool,
+}
+
+impl NewOrder {
+    /// Reduce-only market order that closes a signed `position`, or `None` when flat.
+    pub fn close(position: Decimal) -> Option<Self> {
+        if position.is_zero() {
+            return None;
+        }
+        Some(NewOrder {
+            order_type: OrderType::Market,
+            order_side: if position > Decimal::ZERO {
+                OrderSide::Sell
+            } else {
+                OrderSide::Buy
+            },
+            quantity: position.abs(),
+            price: None,
+            reduce_only: true,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
