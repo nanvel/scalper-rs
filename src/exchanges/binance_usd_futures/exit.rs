@@ -195,6 +195,14 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn short_waits_for_cancels_and_counts_late_buys() {
+        let mut client = FakeClient::new();
+        client.canceled_executed = "5";
+        run(&client, vec![open("a", OrderSide::Buy, "2")], "-8").await;
+        assert_eq!(client.events(), ["canceled a", "Buy 5"]);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn retries_once_on_reduce_only_reject() {
         let client = FakeClient::new();
         client.place_errors.lock().push(REDUCE_ONLY_REJECT);

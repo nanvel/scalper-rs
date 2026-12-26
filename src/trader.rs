@@ -423,6 +423,32 @@ mod tests {
     }
 
     #[test]
+    fn up_to_two_sizes_left_closes_everything_for_shorts() {
+        for position in ["2", "1.5", "1", "0.2", "0.04"] {
+            let t = trader_with(&[(OrderSide::Sell, position)]);
+            // A buy limit sits below the price, a buy stop above it.
+            for o in [t.market_buy(), t.limit(dec("99")), t.stop(dec("101"))] {
+                let o = o.unwrap();
+                assert_eq!(o.order_side, OrderSide::Buy);
+                assert_eq!(o.quantity, dec(position));
+                // Only 0.04 (worth 4) is below the minimum notional of 5.
+                assert_eq!(o.reduce_only, position == "0.04");
+            }
+            // Adding to the short is a normal size.
+            assert_eq!(t.market_sell().unwrap().quantity, dec("1"));
+        }
+    }
+
+    #[test]
+    fn open_buys_cover_their_part_of_a_short() {
+        let mut t = trader_with(&[(OrderSide::Sell, "2.5")]);
+        assert_eq!(t.limit(dec("99")).unwrap().quantity, dec("1"));
+        t.consume_order(open_order("a", OrderType::Limit, OrderSide::Buy, "1"));
+        assert_eq!(t.limit(dec("98")).unwrap().quantity, dec("1.5"));
+        assert_eq!(t.stop(dec("102")).unwrap().quantity, dec("1"));
+    }
+
+    #[test]
     fn size_includes_the_multiplier() {
         let mut t = trader_with(&[(OrderSide::Buy, "5")]);
         t.set_size_multiplier_index(1);

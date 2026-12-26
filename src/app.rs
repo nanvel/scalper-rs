@@ -549,6 +549,40 @@ mod tests {
     }
 
     #[test]
+    fn flat_and_stop_loss_buy_back_a_short() {
+        for stop_loss in [false, true] {
+            let mut t = Trader::new(
+                symbol(),
+                Orders::new(),
+                [1, 2, 3, 4],
+                dec("100"),
+                Some(dec("1")),
+            );
+            let mut short = filled("F1", OrderSide::Sell, "2");
+            short.average_price = dec("90");
+            t.consume_order(short);
+            t.consume_order(order(
+                "L1",
+                OrderSide::Buy,
+                OrderStatus::Pending,
+                "0",
+                false,
+            ));
+            let mut f = Fixture::new(t, true);
+            if stop_loss {
+                assert!(f.app.check_stop_loss(&f.exchange));
+            } else {
+                f.apply(&[Command::Flat]);
+            }
+            assert_eq!(*f.exchange.canceled.lock(), vec!["L1".to_string()]);
+            assert_eq!(
+                *f.exchange.placed.lock(),
+                vec![(OrderType::Market, OrderSide::Buy, dec("2"), true)]
+            );
+        }
+    }
+
+    #[test]
     fn cancel_all_cancels_orders_and_clears_alerts() {
         let mut t = trader();
         t.consume_order(order(
