@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Ctrl + Q` or `Cmd + Q` exits the app instead of `Esc`, which now only closes the help
 - `0` cancels all open orders before it flattens the position
 - A limit, stop or market order against the position closes all that is left of it, unless that is more than two sizes
   (lot x multiplier); then it closes one size. It no longer flips a position smaller than the order

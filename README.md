@@ -57,7 +57,8 @@ Usage (the same list is shown in the app with `H`):
 - `Shift + Left/Right` - change interval
 - `N` - reset order flow and volume scale (aggressive volume)
 - `H` - show / hide this help (an overlay with these key bindings)
-- `Esc` - exit the app
+- `Esc` - close this help
+- `Ctrl + Q` / `Cmd + Q` - exit the app
 
 One size is the lot times the multiplier. An order against the position closes all that is left of it, unless that is
 more than two sizes; then it closes one size. Open orders of the same type and side count as already closing their part.

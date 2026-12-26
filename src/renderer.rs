@@ -230,6 +230,10 @@ impl Renderer {
         self.show_help = !self.show_help;
     }
 
+    pub fn close_help(&mut self) {
+        self.show_help = false;
+    }
+
     pub fn reset_volume_range(&mut self) {
         self.book_entry_range = Decimal::ZERO;
     }

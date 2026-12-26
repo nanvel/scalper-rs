@@ -34,6 +34,7 @@ pub enum Command {
     IntervalDown,
     ResetVolume,
     ToggleHelp,
+    CloseHelp,
     DismissError,
 }
 
@@ -144,6 +145,7 @@ pub trait View {
     fn scale_in(&mut self);
     fn scale_out(&mut self);
     fn toggle_help(&mut self);
+    fn close_help(&mut self);
     fn reset_volume_range(&mut self);
     fn dismiss_error(&mut self);
 }
@@ -163,6 +165,9 @@ impl View for Screen<'_> {
     }
     fn toggle_help(&mut self) {
         self.renderer.toggle_help();
+    }
+    fn close_help(&mut self) {
+        self.renderer.close_help();
     }
     fn reset_volume_range(&mut self) {
         self.renderer.reset_volume_range();
@@ -371,6 +376,10 @@ impl App {
                 view.toggle_help();
                 false
             }
+            Command::CloseHelp => {
+                view.close_help();
+                false
+            }
             Command::DismissError => {
                 view.dismiss_error();
                 false
@@ -431,6 +440,9 @@ mod tests {
         }
         fn toggle_help(&mut self) {
             self.calls.push("toggle_help");
+        }
+        fn close_help(&mut self) {
+            self.calls.push("close_help");
         }
         fn reset_volume_range(&mut self) {
             self.calls.push("reset_volume_range");
@@ -788,6 +800,7 @@ mod tests {
             Command::ScaleIn,
             Command::ScaleOut,
             Command::ToggleHelp,
+            Command::CloseHelp,
             Command::ResetVolume,
             Command::DismissError,
         ]);
@@ -798,6 +811,7 @@ mod tests {
                 "scale_in",
                 "scale_out",
                 "toggle_help",
+                "close_help",
                 "reset_volume_range",
                 "dismiss_error"
             ]
