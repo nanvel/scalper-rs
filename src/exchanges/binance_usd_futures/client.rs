@@ -1,3 +1,4 @@
+use super::flat::FlatClient;
 use crate::exchanges::binance_base::auth::{build_signed_query, get_timestamp};
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
 use crate::exchanges::binance_base::rest::BinanceRest;
@@ -361,7 +362,7 @@ impl BinanceClient {
             BinanceError::InvalidParameter("Stop order requires a trigger price".to_string())
         })?;
 
-        let params = vec![
+        let mut params = vec![
             ("algoType", "CONDITIONAL".to_string()),
             ("symbol", self.rest.symbol().to_string()),
             ("side", order_side.to_string()),
@@ -369,6 +370,9 @@ impl BinanceClient {
             ("quantity", order.quantity.to_string()),
             ("triggerPrice", trigger_price.to_string()),
         ];
+        if order.reduce_only {
+            params.push(("reduceOnly", "true".to_string()));
+        }
 
         let resp: BinanceStopOrder = self
             .send_signed(Method::POST, "/fapi/v1/algoOrder", params)
@@ -437,6 +441,26 @@ impl BinanceClient {
         self.send_signed::<ListenKey>(Method::PUT, "/fapi/v1/listenKey", vec![])
             .await?;
         Ok(())
+    }
+}
+
+impl FlatClient for BinanceClient {
+    async fn cancel(&self, order: &Order) -> Result<Order> {
+        if order.order_type == OrderType::Stop {
+            return self.cancel_stop_order(order).await;
+        }
+        match self.cancel_order(order).await {
+            Ok(canceled) => Ok(canceled),
+            // It may have filled before the cancel arrived.
+            Err(e) => match self.get_order(&order.id).await {
+                Ok(fetched) if fetched.order_status != OrderStatus::Pending => Ok(fetched),
+                _ => Err(e),
+            },
+        }
+    }
+
+    async fn place(&self, order: NewOrder) -> Result<Order> {
+        self.place_order(order).await
     }
 }
 

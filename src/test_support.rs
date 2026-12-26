@@ -33,6 +33,14 @@ impl Exchange for RecordingExchange {
     fn cancel_order(&self, o: Order) {
         self.canceled.lock().push(o.id);
     }
+    fn flat_position(&self, open_orders: Vec<Order>, position: Decimal) {
+        for o in open_orders {
+            self.cancel_order(o);
+        }
+        if let Some(o) = NewOrder::close(position) {
+            self.place_order(o);
+        }
+    }
 }
 
 pub fn symbol() -> Symbol {

@@ -5,8 +5,19 @@ use crate::app::Command;
 use minifb::Key;
 use rust_decimal::Decimal;
 
-/// Exits the app. Checked by the main loop itself rather than turned into a command.
-pub const QUIT_KEY: Key = Key::Escape;
+/// Whether the quit keys, Ctrl + Q or Cmd + Q, are held. Checked by the main loop itself
+/// rather than turned into a command.
+pub fn quit_requested(is_down: impl Fn(Key) -> bool) -> bool {
+    is_down(Key::Q)
+        && [
+            Key::LeftCtrl,
+            Key::RightCtrl,
+            Key::LeftSuper,
+            Key::RightSuper,
+        ]
+        .into_iter()
+        .any(is_down)
+}
 
 /// Where a click binding applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,7 +51,7 @@ pub struct Binding {
     /// Keys as shown in the help overlay.
     pub keys: &'static str,
     pub description: &'static str,
-    /// Empty for keys handled outside the command layer (`QUIT_KEY`).
+    /// Empty for keys handled outside the command layer (`quit_requested`).
     pub triggers: &'static [Trigger],
 }
 
@@ -72,7 +83,7 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         keys: "0",
-        description: "flatten the position",
+        description: "cancel all orders, flatten the position",
         triggers: &[key(Key::Key0, Command::Flat)],
     },
     Binding {
@@ -168,7 +179,12 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         keys: "Esc",
-        description: "exit",
+        description: "close this help",
+        triggers: &[key(Key::Escape, Command::CloseHelp)],
+    },
+    Binding {
+        keys: "Ctrl + Q / Cmd + Q",
+        description: "exit the app",
         triggers: &[],
     },
 ];
@@ -198,6 +214,23 @@ mod tests {
             missing.is_empty(),
             "README.md Usage is missing: {missing:?}"
         );
+    }
+
+    #[test]
+    fn quit_needs_q_and_ctrl_or_cmd() {
+        let quits = |held: &[Key]| quit_requested(|k| held.contains(&k));
+        for modifier in [
+            Key::LeftCtrl,
+            Key::RightCtrl,
+            Key::LeftSuper,
+            Key::RightSuper,
+        ] {
+            assert!(quits(&[modifier, Key::Q]));
+            assert!(!quits(&[modifier]));
+        }
+        assert!(!quits(&[Key::Q]));
+        assert!(!quits(&[Key::LeftShift, Key::Q]));
+        assert!(!quits(&[Key::Escape]));
     }
 
     #[test]

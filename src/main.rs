@@ -11,7 +11,7 @@ mod utils;
 
 use crate::actions::exit_position;
 use crate::app::{App, Input, Modifiers, Screen};
-use crate::bindings::QUIT_KEY;
+use crate::bindings::quit_requested;
 use crate::exchanges::ExchangeFactory;
 use crate::models::{Orders, Timestamp};
 use crate::renderer::Renderer;
@@ -100,12 +100,18 @@ fn main() {
         font,
     );
 
+    // Cmd + Q goes to the app menu, not to `quit_requested`.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        utils::quit_closes_window(window.get_window_handle());
+    }
+
     prevent_sleep();
 
     let mut app = App::new(trader, interval, shared_state.clone(), logs_sender);
     let mut input = Input::default();
     let mut force_redraw = true;
-    while window.is_open() && !window.is_key_down(QUIT_KEY) {
+    while window.is_open() && !quit_requested(|key| window.is_key_down(key)) {
         force_redraw = force_redraw || app.consume_orders(&orders_receiver);
         force_redraw |= app.scan_alerts();
         app.sync_market();

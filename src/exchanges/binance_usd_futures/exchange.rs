@@ -1,4 +1,5 @@
 use super::client::{BinanceClient, Fees};
+use super::flat::flat_position;
 use super::market_stream::start_market_stream;
 use super::open_interest_stream::start_open_interest_stream;
 use super::orders_stream::start_orders_stream;
@@ -10,10 +11,14 @@ use crate::models::{
     Interval, Log, LogLevel, NewOrder, Order, OrderType, SharedCandlesState, SharedState, Symbol,
 };
 use crate::utils::retry::run_forever;
+use rust_decimal::Decimal;
 use std::sync::{Arc, mpsc::Sender};
 use std::thread;
 use std::time::Duration;
 use tokio::time::sleep;
+
+/// Long enough for a flatten whose cancels time out and whose close is slow to answer.
+const PENDING_TIMEOUT: Duration = Duration::from_secs(25);
 
 pub struct BinanceUSDFuturesExchange {
     name: &'static str,
@@ -96,7 +101,7 @@ impl Exchange for BinanceUSDFuturesExchange {
     }
 
     fn stop(&mut self) {
-        if !self.pending.wait(Duration::from_secs(10)) {
+        if !self.pending.wait(PENDING_TIMEOUT) {
             self.logs_sender
                 .send(Log::new(
                     LogLevel::Warning,
@@ -189,6 +194,22 @@ impl Exchange for BinanceUSDFuturesExchange {
                     }
                 }
             }
+        });
+    }
+
+    fn flat_position(&self, open_orders: Vec<Order>, position: Decimal) {
+        let client = self.client.clone();
+        let orders_sender = self.orders_sender.clone();
+        let logs_sender = self.logs_sender.clone();
+        let runtime = self.runner.handle();
+        self.pending.spawn(move || {
+            runtime.block_on(flat_position(
+                client.as_ref(),
+                open_orders,
+                position,
+                &orders_sender,
+                &logs_sender,
+            ));
         });
     }
 }

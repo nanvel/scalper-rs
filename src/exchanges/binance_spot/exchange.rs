@@ -8,6 +8,7 @@ use crate::models::{
     Interval, Log, LogLevel, NewOrder, Order, SharedCandlesState, SharedState, Symbol,
 };
 use crate::utils::retry::run_forever;
+use rust_decimal::Decimal;
 use std::sync::{Arc, mpsc::Sender};
 use std::thread;
 
@@ -101,6 +102,14 @@ impl Exchange for BinanceSpotExchange {
         let _ = self.logs_sender.send(Log::new(
             LogLevel::Warning,
             format!("Trading is not supported on {}", self.name()).to_string(),
+            None,
+        ));
+    }
+
+    fn flat_position(&self, _open_orders: Vec<Order>, _position: Decimal) {
+        let _ = self.logs_sender.send(Log::new(
+            LogLevel::Warning,
+            format!("Trading is not supported on {}", self.name()),
             None,
         ));
     }

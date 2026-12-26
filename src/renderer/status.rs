@@ -209,7 +209,7 @@ impl Renderer {
                     (signed(pnl, 2), pnl_color(pnl)),
                 ],
             ),
-            (1, vec![("fee ".to_string(), label), (fee_text, value)]),
+            (1, vec![("FEE ".to_string(), label), (fee_text, value)]),
         ]
     }
 }

@@ -34,6 +34,7 @@ pub enum Command {
     IntervalDown,
     ResetVolume,
     ToggleHelp,
+    CloseHelp,
     DismissError,
 }
 
@@ -144,6 +145,7 @@ pub trait View {
     fn scale_in(&mut self);
     fn scale_out(&mut self);
     fn toggle_help(&mut self);
+    fn close_help(&mut self);
     fn reset_volume_range(&mut self);
     fn dismiss_error(&mut self);
 }
@@ -163,6 +165,9 @@ impl View for Screen<'_> {
     }
     fn toggle_help(&mut self) {
         self.renderer.toggle_help();
+    }
+    fn close_help(&mut self) {
+        self.renderer.close_help();
     }
     fn reset_volume_range(&mut self) {
         self.renderer.reset_volume_range();
@@ -300,7 +305,7 @@ impl App {
                 false
             }
             Command::Flat => {
-                place(self.trader.flat());
+                exit_position(&self.trader, exchange);
                 false
             }
             Command::Reverse => {
@@ -371,6 +376,10 @@ impl App {
                 view.toggle_help();
                 false
             }
+            Command::CloseHelp => {
+                view.close_help();
+                false
+            }
             Command::DismissError => {
                 view.dismiss_error();
                 false
@@ -431,6 +440,9 @@ mod tests {
         }
         fn toggle_help(&mut self) {
             self.calls.push("toggle_help");
+        }
+        fn close_help(&mut self) {
+            self.calls.push("close_help");
         }
         fn reset_volume_range(&mut self) {
             self.calls.push("reset_volume_range");
@@ -530,6 +542,56 @@ mod tests {
         assert_eq!(*qty, dec("2"));
         assert!(*reduce_only);
         assert!(f.logs().is_empty());
+    }
+
+    #[test]
+    fn flat_cancels_open_orders() {
+        let mut t = long("2");
+        t.consume_order(order(
+            "L1",
+            OrderSide::Sell,
+            OrderStatus::Pending,
+            "0",
+            false,
+        ));
+        let mut f = Fixture::new(t, true);
+        f.apply(&[Command::Flat]);
+        assert_eq!(*f.exchange.canceled.lock(), vec!["L1".to_string()]);
+        assert_eq!(f.exchange.placed.lock().len(), 1);
+    }
+
+    #[test]
+    fn flat_and_stop_loss_buy_back_a_short() {
+        for stop_loss in [false, true] {
+            let mut t = Trader::new(
+                symbol(),
+                Orders::new(),
+                [1, 2, 3, 4],
+                dec("100"),
+                Some(dec("1")),
+            );
+            let mut short = filled("F1", OrderSide::Sell, "2");
+            short.average_price = dec("90");
+            t.consume_order(short);
+            t.consume_order(order(
+                "L1",
+                OrderSide::Buy,
+                OrderStatus::Pending,
+                "0",
+                false,
+            ));
+            let mut f = Fixture::new(t, true);
+            if stop_loss {
+                assert!(f.app.check_stop_loss(&f.exchange));
+            } else {
+                f.apply(&[Command::Flat]);
+            }
+            assert_eq!(*f.exchange.canceled.lock(), vec!["L1".to_string()]);
+            assert_eq!(
+                *f.exchange.placed.lock(),
+                vec![(OrderType::Market, OrderSide::Buy, dec("2"), true)]
+            );
+        }
     }
 
     #[test]
@@ -738,6 +800,7 @@ mod tests {
             Command::ScaleIn,
             Command::ScaleOut,
             Command::ToggleHelp,
+            Command::CloseHelp,
             Command::ResetVolume,
             Command::DismissError,
         ]);
@@ -748,6 +811,7 @@ mod tests {
                 "scale_in",
                 "scale_out",
                 "toggle_help",
+                "close_help",
                 "reset_volume_range",
                 "dismiss_error"
             ]

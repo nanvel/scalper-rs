@@ -26,7 +26,7 @@ Options:
 ```
 
 Stop-loss: when `--sl-pnl` (or `sl_pnl` in the config) is set and the PnL drops below it, the app cancels all open
-orders and sends a reduce-only market order that flattens the position. It fires once per session, and it is
+orders, waits for that, and then sends a reduce-only market order that flattens the position. It fires once per session, and it is
 skipped while market data is offline (it is evaluated again on fresh prices once the connection is back).
 While market data is offline, orders that open or increase a position are refused; flattening (`0`) still works.
 
@@ -44,7 +44,7 @@ which describes the `Exchange` trait to implement, and use the Binance exchanges
 Usage (the same list is shown in the app with `H`):
 
 - `+` / `-` - market buy / sell (lot x multiplier): lot size in quote times the chosen multiplier
-- `0` (zero) - flatten the position
+- `0` (zero) - cancel all orders, flatten the position
 - `R` - reverse the position
 - `1`, `2`, `3`, `4` - choose lot multiplier
 - `Ctrl + LBC (Left Button Click)` - limit order (Ctrl also locks the view)
@@ -57,7 +57,11 @@ Usage (the same list is shown in the app with `H`):
 - `Shift + Left/Right` - change interval
 - `N` - reset order flow and volume scale (aggressive volume)
 - `H` - show / hide this help (an overlay with these key bindings)
-- `Esc` - exit the app
+- `Esc` - close this help
+- `Ctrl + Q` / `Cmd + Q` - exit the app
+
+One size is the lot times the multiplier. An order against the position closes all that is left of it, unless that is
+more than two sizes; then it closes one size. Open orders of the same type and side count as already closing their part.
 
 ## Configuration
 

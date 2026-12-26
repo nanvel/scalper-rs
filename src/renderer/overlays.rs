@@ -208,14 +208,14 @@ impl Renderer {
         self.draw_label(dt, text, left, top, width, cs.alert, cs.background);
     }
 
-    /// Key bindings panel over the middle of the window, toggled with `H`.
+    /// Key bindings panel over the middle of the window, toggled with `H`, closed with `Esc`.
     pub(super) fn draw_help(&self, dt: &mut DrawTarget) {
         let cs = &self.color_schema;
         let font = LABEL_FONT + 2_f32;
         let row = 18_f32;
         let pad = 14_f32;
         let col_gap = 18_f32;
-        let title = "Keys  (H to close)";
+        let title = "Keys  (H or Esc to close)";
         let rows = help_rows();
 
         let key_width = rows
@@ -461,10 +461,11 @@ mod tests {
     #[test]
     fn help_rows_list_bindings_then_notes() {
         let rows = help_rows();
-        assert_eq!(rows.len(), 18);
+        assert_eq!(rows.len(), 19);
         assert_eq!(rows[0], ("+  /  -", "market buy / sell (lot x multiplier)"));
-        assert_eq!(rows[14], ("Esc", "exit"));
-        assert_eq!(rows[15], ("", ""));
-        assert_eq!(rows[17], ("Theme", "auto switches 06:00 / 20:00 local"));
+        assert_eq!(rows[14], ("Esc", "close this help"));
+        assert_eq!(rows[15], ("Ctrl + Q / Cmd + Q", "exit the app"));
+        assert_eq!(rows[16], ("", ""));
+        assert_eq!(rows[18], ("Theme", "auto switches 06:00 / 20:00 local"));
     }
 }

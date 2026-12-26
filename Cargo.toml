@@ -39,6 +39,9 @@ core-foundation = "0.9"
 [profile.dev.package."*"]
 opt-level = 3
 
+[dev-dependencies]
+tokio = { version = "1.47.1", features = ["test-util"] }
+
 [lints.clippy]
 unwrap_used = "warn"
 uninlined_format_args = "warn"
