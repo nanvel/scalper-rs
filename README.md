@@ -59,8 +59,8 @@ Usage (the same list is shown in the app with `H`):
 - `H` - show / hide this help (an overlay with these key bindings)
 - `Esc` - exit the app
 
-A lot is a fixed quote value, so its quantity changes with the price. An order against the position that is within half
-a lot of closing it is sized to close it exactly.
+One size is the lot times the multiplier. An order against the position closes all that is left of it, unless that is
+more than two sizes; then it closes one size. Open orders of the same type and side count as already closing their part.
 
 ## Configuration
 

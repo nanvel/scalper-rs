@@ -362,7 +362,7 @@ impl BinanceClient {
             BinanceError::InvalidParameter("Stop order requires a trigger price".to_string())
         })?;
 
-        let params = vec![
+        let mut params = vec![
             ("algoType", "CONDITIONAL".to_string()),
             ("symbol", self.rest.symbol().to_string()),
             ("side", order_side.to_string()),
@@ -370,6 +370,9 @@ impl BinanceClient {
             ("quantity", order.quantity.to_string()),
             ("triggerPrice", trigger_price.to_string()),
         ];
+        if order.reduce_only {
+            params.push(("reduceOnly", "true".to_string()));
+        }
 
         let resp: BinanceStopOrder = self
             .send_signed(Method::POST, "/fapi/v1/algoOrder", params)

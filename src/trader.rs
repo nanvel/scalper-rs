@@ -41,18 +41,17 @@ impl Trader {
         Some(self.symbol.tune_quantity(self.size_quote / bid, bid))
     }
 
-    /// Quantity for a new order: the selected number of lots at the current price.
-    ///
-    /// A lot is a fixed quote value, so its base quantity drifts as the price moves. An
-    /// order against the position that is within half a lot of closing it takes exactly
-    /// what is left, instead of leaving a small rest or overshooting. Open orders of the
-    /// same type and side already cover their part of the position; other types don't
-    /// count, so a stop and a take-profit can both cover all of it.
-    fn order_size(&self, order_type: &OrderType, side: &OrderSide) -> Option<Decimal> {
-        let bid = self.bid?;
-        let lot = self.single_size()?;
-        let size = lot * Decimal::from(self.get_size_multiplier());
+    /// One order's quantity: the selected number of lots at the current price.
+    fn work_size(&self) -> Option<Decimal> {
+        self.single_size()
+            .map(|size| size * Decimal::from(self.get_size_multiplier()))
+    }
 
+    /// The part of the position an order of this type and side can still close.
+    ///
+    /// Open orders of the same type and side already cover their part; other types don't
+    /// count, so a stop and a take-profit can both cover the whole position.
+    fn left_to_close(&self, order_type: &OrderType, side: &OrderSide) -> Decimal {
         let position = self.get_position();
         let closable = match side {
             OrderSide::Sell => position,
@@ -65,14 +64,12 @@ impl Trader {
             .filter(|o| o.order_type == *order_type && o.order_side == *side)
             .map(|o| o.quantity - o.executed_quantity)
             .sum();
-        let left = closable - covered;
-
-        let closes = left > Decimal::ZERO
-            && (left - size).abs() * Decimal::TWO < lot
-            && left * bid >= self.symbol.min_notional;
-        Some(if closes { left } else { size })
+        (closable - covered).max(Decimal::ZERO)
     }
 
+    /// An order of one size. Against the position it closes everything that is left,
+    /// unless that is more than two sizes: a lot is a fixed quote value, so its quantity
+    /// drifts with the price, and closing by size would leave a rest smaller than a size.
     fn lot_order(
         &self,
         order_type: OrderType,
@@ -82,13 +79,20 @@ impl Trader {
         if !self.online {
             return None;
         }
-        let quantity = self.order_size(&order_type, &order_side)?;
+        let bid = self.bid?;
+        let size = self.work_size()?;
+        let left = self.left_to_close(&order_type, &order_side);
+        let closes = left > Decimal::ZERO && left <= size * Decimal::TWO;
+        let quantity = if closes { left } else { size };
+        // Below the minimum notional only reduce-only orders are accepted.
+        let notional = quantity * price.unwrap_or(bid).min(bid);
+        let reduce_only = closes && notional < self.symbol.min_notional;
         Some(NewOrder {
             order_type,
             order_side,
             quantity,
             price,
-            reduce_only: false,
+            reduce_only,
         })
     }
 
@@ -401,20 +405,47 @@ mod tests {
     }
 
     #[test]
-    fn partial_close_and_flip_keep_lot_size() {
-        let mut t = trader_with(&[(OrderSide::Buy, "2")]);
+    fn more_than_two_sizes_left_closes_one_size() {
+        let t = trader_with(&[(OrderSide::Buy, "2.001")]);
         assert_eq!(t.market_sell().unwrap().quantity, dec("1"));
-        t.set_size_multiplier_index(3);
-        assert_eq!(t.market_sell().unwrap().quantity, dec("4"));
+        let t = trader_with(&[(OrderSide::Sell, "2.001")]);
+        assert_eq!(t.market_buy().unwrap().quantity, dec("1"));
+    }
+
+    #[test]
+    fn up_to_two_sizes_left_closes_everything() {
+        for position in ["2", "1.5", "1", "0.2"] {
+            let t = trader_with(&[(OrderSide::Buy, position)]);
+            assert_eq!(t.market_sell().unwrap().quantity, dec(position));
+            assert_eq!(t.limit(dec("101")).unwrap().quantity, dec(position));
+            assert_eq!(t.stop(dec("99")).unwrap().quantity, dec(position));
+        }
+    }
+
+    #[test]
+    fn size_includes_the_multiplier() {
+        let mut t = trader_with(&[(OrderSide::Buy, "5")]);
+        t.set_size_multiplier_index(1);
+        assert_eq!(t.market_sell().unwrap().quantity, dec("2"));
+        t.set_size_multiplier_index(2);
+        assert_eq!(t.market_sell().unwrap().quantity, dec("5"));
+    }
+
+    #[test]
+    fn fully_covered_position_gets_a_normal_size() {
+        let mut t = trader_with(&[(OrderSide::Buy, "1")]);
+        t.consume_order(open_order("a", OrderType::Limit, OrderSide::Sell, "1"));
+        assert_eq!(t.limit(dec("102")).unwrap().quantity, dec("1"));
     }
 
     #[test]
     fn last_scaled_out_limit_takes_the_rest() {
         let mut t = long_one_lot_after_rise();
         t.consume_order(crate::test_support::filled("more", OrderSide::Buy, "2036"));
+        t.consume_order(crate::test_support::filled("rest", OrderSide::Buy, "8"));
         assert_eq!(t.limit(dec("0.0494")).unwrap().quantity, dec("2028"));
         t.consume_order(open_order("a", OrderType::Limit, OrderSide::Sell, "2028"));
-        assert_eq!(t.limit(dec("0.0495")).unwrap().quantity, dec("2044"));
+        assert_eq!(t.limit(dec("0.0495")).unwrap().quantity, dec("2052"));
     }
 
     #[test]
@@ -430,10 +461,17 @@ mod tests {
     }
 
     #[test]
-    fn close_below_min_notional_keeps_lot_size() {
-        let mut t = trader_with(&[(OrderSide::Buy, "0.9")]);
-        t.symbol.min_notional = dec("95");
-        assert_eq!(t.market_sell().unwrap().quantity, dec("1"));
+    fn close_below_min_notional_is_reduce_only() {
+        // Binance only accepts orders below the minimum notional when they are reduce-only.
+        let t = trader_with(&[(OrderSide::Buy, "0.04")]);
+        for o in [t.market_sell(), t.limit(dec("101")), t.stop(dec("99"))] {
+            let o = o.unwrap();
+            assert_eq!(o.quantity, dec("0.04"));
+            assert!(o.reduce_only);
+        }
+        let t = trader_with(&[(OrderSide::Buy, "1")]);
+        assert!(!t.market_sell().unwrap().reduce_only);
+        assert!(!t.market_buy().unwrap().reduce_only);
     }
 
     #[test]
