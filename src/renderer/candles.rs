@@ -17,6 +17,8 @@ const BODY_WIDTH: i32 = 11;
 const VOLUME_BAR_WIDTH: i32 = 3;
 /// Distance from the volume bar's left edge to the open interest bar's.
 const OI_BAR_OFFSET: i32 = 6;
+/// Distance from a divider to the center of the candle on its right: the middle of the gap.
+const DIVIDER_OFFSET: i32 = 7;
 
 /// Volume and open interest extremes over the visible candles, used to scale the bars.
 struct VolumeRange {
@@ -86,10 +88,19 @@ impl Renderer {
         };
         let limit = area.width / CANDLE_WIDTH;
 
+        let dividers = self.divider_xs(&candles, candles_state.interval, limit);
+        self.draw_dividers(&dividers, area.top, area.height);
         self.draw_candle_bodies(&candles, limit);
         let range = VolumeRange::new(&candles, open_interest_state, limit);
         let level = volume_alerts.level(*interval);
         self.volume_scale = VolumeScale::new(range.max_volume, level, self.layout.volume_height);
+        self.clear_volume_pane();
+        let volume_height = self.layout.volume_height;
+        self.draw_dividers(
+            &dividers,
+            area.top + area.height - volume_height,
+            volume_height,
+        );
         self.draw_volume_bars(&candles, open_interest_state, &range, limit);
         self.draw_volume_alerts(level, volume_alerts.last_triggered(*interval));
         self.draw_candles_price_line(current_price);
@@ -110,6 +121,46 @@ impl Renderer {
         } else {
             self.color_schema.bearish_candle.into()
         }
+    }
+
+    /// X of the divider before each visible candle that starts a group.
+    fn divider_xs(&self, candles: &[Candle], interval: Interval, limit: i32) -> Vec<i32> {
+        candles
+            .iter()
+            .rev()
+            .take(limit as usize)
+            .enumerate()
+            .filter(|(_, candle)| interval.starts_group(candle.open_time))
+            .map(|(i, _)| self.candle_x(i) - DIVIDER_OFFSET)
+            .collect()
+    }
+
+    /// Vertical time dividers, to match candles with the volume bars under them.
+    fn draw_dividers(&mut self, xs: &[i32], top: i32, height: i32) {
+        for &x in xs {
+            self.dt.fill_rect(
+                x as f32,
+                top as f32,
+                1.0,
+                height as f32,
+                &Source::Solid(self.color_schema.border.into()),
+                &DrawOptions::new(),
+            );
+        }
+    }
+
+    /// Covers the candles that reach into the volume pane.
+    fn clear_volume_pane(&mut self) {
+        let area = self.layout.candles_area;
+        let volume_height = self.layout.volume_height;
+        self.dt.fill_rect(
+            area.left as f32,
+            (area.height - volume_height - 5) as f32,
+            area.width as f32,
+            (volume_height + 5) as f32,
+            &Source::Solid(self.color_schema.background.into()),
+            &DrawOptions::new(),
+        );
     }
 
     /// Wicks and open-close bodies, newest on the right.
@@ -170,19 +221,7 @@ impl Renderer {
         range: &VolumeRange,
         limit: i32,
     ) {
-        let area = self.layout.candles_area;
-        let volume_height = self.layout.volume_height;
-
-        self.dt.fill_rect(
-            area.left as f32,
-            (area.height - volume_height - 5) as f32,
-            area.width as f32,
-            (volume_height + 5) as f32,
-            &Source::Solid(self.color_schema.background.into()),
-            &DrawOptions::new(),
-        );
-
-        let vh_dec = Decimal::from(volume_height);
+        let vh_dec = Decimal::from(self.layout.volume_height);
         let oi_diff = range.oi_diff();
         if range.max_volume > Decimal::ZERO {
             for (i, candle) in candles.iter().rev().enumerate().take(limit as usize) {
