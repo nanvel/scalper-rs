@@ -2,7 +2,7 @@ use super::Renderer;
 use super::overlays::stroke_hline;
 use super::text::LABEL_FONT;
 use super::volume_scale::VolumeScale;
-use crate::models::{Candle, CandlesState, Color, Interval, OpenInterestState, VolumeAlerts};
+use crate::models::{Area, Candle, CandlesState, Color, Interval, OpenInterestState, VolumeAlerts};
 use f64_fixed::to_fixed_string;
 use raqote::{
     DrawOptions, DrawTarget, LineCap, LineJoin, PathBuilder, Point, SolidSource, Source,
@@ -13,10 +13,12 @@ use rust_decimal::prelude::ToPrimitive;
 
 const CANDLE_WIDTH: i32 = 15;
 const BODY_WIDTH: i32 = 11;
-/// Width of the volume and open interest bars, side by side under each candle.
-const VOLUME_BAR_WIDTH: i32 = 3;
-/// Distance from the volume bar's left edge to the open interest bar's.
-const OI_BAR_OFFSET: i32 = 6;
+/// Widths of the volume and open interest bars, side by side under each candle.
+const VOLUME_BAR_WIDTH: i32 = 5;
+const OI_BAR_WIDTH: i32 = 2;
+/// Distance from the volume bar's left edge to the open interest bar's. The gap between them
+/// holds the vertical crosshair line.
+const OI_BAR_OFFSET: i32 = 7;
 
 /// Volume and open interest extremes over the visible candles, used to scale the bars.
 struct VolumeRange {
@@ -61,6 +63,21 @@ impl VolumeRange {
     }
 }
 
+/// X of the `i`-th candle from the right edge of the candles area.
+fn candle_x(area: Area, i: i32) -> i32 {
+    area.left + area.width - i * CANDLE_WIDTH - 15
+}
+
+/// X of the candle nearest to `x`, or `None` outside the candles area.
+pub(super) fn nearest_candle_x(area: Area, x: i32) -> Option<i32> {
+    if !(area.left..area.left + area.width).contains(&x) {
+        return None;
+    }
+    let last = (area.width / CANDLE_WIDTH - 1).max(0);
+    let i = (candle_x(area, 0) + CANDLE_WIDTH / 2 - x).div_euclid(CANDLE_WIDTH);
+    Some(candle_x(area, i.clamp(0, last)))
+}
+
 impl Renderer {
     pub(super) fn draw_candles(
         &mut self,
@@ -98,12 +115,6 @@ impl Renderer {
         self.draw_interval_strip(interval, current_price);
     }
 
-    /// X of the `i`-th candle from the right edge of the candles area.
-    fn candle_x(&self, i: usize) -> i32 {
-        let area = self.layout.candles_area;
-        area.width + area.left - (i as i32) * CANDLE_WIDTH - 15
-    }
-
     fn candle_color(&self, candle: &Candle) -> SolidSource {
         if candle.is_bullish() {
             self.color_schema.bullish_candle.into()
@@ -115,7 +126,7 @@ impl Renderer {
     /// Wicks and open-close bodies, newest on the right.
     fn draw_candle_bodies(&mut self, candles: &[Candle], limit: i32) {
         for (i, candle) in candles.iter().rev().enumerate().take(limit as usize) {
-            let x = self.candle_x(i);
+            let x = candle_x(self.layout.candles_area, i as i32);
 
             let open_y = self.price_to_px(candle.open);
             let close_y = self.price_to_px(candle.close);
@@ -186,7 +197,7 @@ impl Renderer {
         let oi_diff = range.oi_diff();
         if range.max_volume > Decimal::ZERO {
             for (i, candle) in candles.iter().rev().enumerate().take(limit as usize) {
-                let x = self.candle_x(i);
+                let x = candle_x(self.layout.candles_area, i as i32);
 
                 let oi_height = if range.has_oi() {
                     (((open_interest_state
@@ -216,14 +227,20 @@ impl Renderer {
                 };
                 let total_height = self.volume_scale.volume_to_px(candle.volume).max(1);
                 let imbalance_height = self.volume_scale.volume_to_px(imbalance.abs());
-                self.draw_volume_bar(bar_left, total_height, total_color);
+                self.draw_volume_bar(bar_left, VOLUME_BAR_WIDTH, total_height, total_color);
                 if imbalance_height > 0 {
-                    self.draw_volume_bar(bar_left, imbalance_height, imbalance_color);
+                    self.draw_volume_bar(
+                        bar_left,
+                        VOLUME_BAR_WIDTH,
+                        imbalance_height,
+                        imbalance_color,
+                    );
                 }
 
                 if oi_height > 0 {
                     self.draw_volume_bar(
                         bar_left + OI_BAR_OFFSET,
+                        OI_BAR_WIDTH,
                         oi_height,
                         self.color_schema.open_interest,
                     );
@@ -260,12 +277,12 @@ impl Renderer {
     }
 
     /// One bar standing on the bottom of the candles area.
-    fn draw_volume_bar(&mut self, left: i32, height: i32, color: Color) {
+    fn draw_volume_bar(&mut self, left: i32, width: i32, height: i32, color: Color) {
         let area = self.layout.candles_area;
         self.dt.fill_rect(
             left as f32,
             (area.top + area.height - height) as f32,
-            VOLUME_BAR_WIDTH as f32,
+            width as f32,
             height as f32,
             &Source::Solid(color.into()),
             &DrawOptions::new(),
@@ -442,5 +459,37 @@ impl Renderer {
             &Source::Solid(self.color_schema.text_light.into()),
             &DrawOptions::new(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: Area = Area {
+        left: 0,
+        top: 0,
+        width: 550,
+        height: 576,
+    };
+
+    #[test]
+    fn nearest_candle_covers_the_whole_slot() {
+        for i in 0..AREA.width / CANDLE_WIDTH {
+            let center = candle_x(AREA, i);
+            for dx in -7..=7 {
+                if center + dx >= AREA.left {
+                    assert_eq!(nearest_candle_x(AREA, center + dx), Some(center));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nearest_candle_stays_on_visible_candles() {
+        assert_eq!(nearest_candle_x(AREA, 549), Some(candle_x(AREA, 0)));
+        assert_eq!(nearest_candle_x(AREA, 0), Some(candle_x(AREA, 35)));
+        assert_eq!(nearest_candle_x(AREA, 550), None);
+        assert_eq!(nearest_candle_x(AREA, -1), None);
     }
 }

@@ -1,4 +1,5 @@
 use super::Renderer;
+use super::candles::nearest_candle_x;
 use super::text::{LABEL_FONT, LABEL_HEIGHT, format_price};
 use crate::bindings::BINDINGS;
 use crate::models::{Color, Log, LogLevel, OrderSide};
@@ -114,6 +115,26 @@ fn help_rows() -> Vec<(&'static str, &'static str)> {
 }
 
 impl Renderer {
+    /// Vertical crosshair line through the candle under the cursor and its volume bars. It
+    /// snaps to the candle's center, which is the gap between its two bars.
+    pub(super) fn draw_candle_cursor(&self, dt: &mut DrawTarget, x: i32, y: i32) {
+        let area = self.layout.candles_area;
+        if !(area.top..area.top + area.height).contains(&y) {
+            return;
+        }
+        let Some(candle_x) = nearest_candle_x(area, x) else {
+            return;
+        };
+        dt.fill_rect(
+            candle_x as f32,
+            area.top as f32,
+            1.0,
+            area.height as f32,
+            &Source::Solid(self.color_schema.crosshair.into()),
+            &DrawOptions::new(),
+        );
+    }
+
     pub(super) fn draw_cursor(
         &self,
         dt: &mut DrawTarget,

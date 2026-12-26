@@ -181,6 +181,7 @@ impl Renderer {
         frame.get_data_mut().copy_from_slice(self.dt.get_data());
         self.draw_position(&mut frame, trader);
         if let Some((x, y)) = mouse {
+            self.draw_candle_cursor(&mut frame, x, y);
             self.draw_cursor(&mut frame, trader, y, ctrl, shift);
             if shift && !ctrl {
                 self.draw_volume_cursor(&mut frame, x, y);
