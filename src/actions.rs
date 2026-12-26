@@ -31,7 +31,7 @@ pub fn exit_position(trader: &Trader, exchange: &dyn Exchange) {
     let open_orders: Vec<Order> = trader.get_open_orders().into_iter().cloned().collect();
     let position = trader.get_position();
     if !open_orders.is_empty() || !position.is_zero() {
-        exchange.exit_position(open_orders, position);
+        exchange.flat_position(open_orders, position);
     }
 }
 

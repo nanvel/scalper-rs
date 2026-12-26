@@ -1,4 +1,4 @@
-//! Leaving the market: cancel open orders, wait for the cancels, then close the position.
+//! Flattening the position: cancel open orders, wait for the cancels, then close the position.
 
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
 use crate::models::{Log, LogLevel, NewOrder, Order, OrderSide};
@@ -15,8 +15,8 @@ const RETRY_DELAY: Duration = Duration::from_millis(300);
 /// "ReduceOnly Order is rejected": it conflicts with open orders on the same side.
 const REDUCE_ONLY_REJECT: i32 = -2022;
 
-/// The order requests an exit needs.
-pub trait ExitClient {
+/// The order requests flattening needs.
+pub trait FlatClient {
     /// Cancels the order and returns its final state, also when it was already closed.
     async fn cancel(&self, order: &Order) -> Result<Order>;
     async fn place(&self, order: NewOrder) -> Result<Order>;
@@ -25,8 +25,8 @@ pub trait ExitClient {
 /// Cancels `open_orders`, waits for that, then closes the signed `position` with a
 /// reduce-only market order, retried once if Binance rejects it as conflicting with
 /// open orders. A failed or slow cancel is logged and does not prevent the close.
-pub async fn exit(
-    client: &impl ExitClient,
+pub async fn flat_position(
+    client: &impl FlatClient,
     open_orders: Vec<Order>,
     position: Decimal,
     orders_sender: &Sender<Order>,
@@ -119,7 +119,7 @@ mod tests {
         }
     }
 
-    impl ExitClient for FakeClient {
+    impl FlatClient for FakeClient {
         async fn cancel(&self, o: &Order) -> Result<Order> {
             sleep(self.cancel_time).await;
             self.events.lock().push(format!("canceled {}", o.id));
@@ -161,7 +161,7 @@ mod tests {
     ) -> (Receiver<Order>, Vec<Log>) {
         let (orders_tx, orders_rx) = channel();
         let (logs_tx, logs_rx) = channel();
-        exit(client, open_orders, dec(position), &orders_tx, &logs_tx).await;
+        flat_position(client, open_orders, dec(position), &orders_tx, &logs_tx).await;
         drop(logs_tx);
         (orders_rx, logs_rx.iter().collect())
     }

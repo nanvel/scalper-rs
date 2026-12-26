@@ -27,5 +27,5 @@ pub trait Exchange: Send + Sync {
 
     /// Cancels `open_orders`, waits until that is done, then closes the signed `position`
     /// (positive when long) with a reduce-only market order. Returns immediately too.
-    fn exit_position(&self, open_orders: Vec<Order>, position: Decimal);
+    fn flat_position(&self, open_orders: Vec<Order>, position: Decimal);
 }

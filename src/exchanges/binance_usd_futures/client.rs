@@ -1,4 +1,4 @@
-use super::exit::ExitClient;
+use super::flat::FlatClient;
 use crate::exchanges::binance_base::auth::{build_signed_query, get_timestamp};
 use crate::exchanges::binance_base::errors::{BinanceError, Result};
 use crate::exchanges::binance_base::rest::BinanceRest;
@@ -444,7 +444,7 @@ impl BinanceClient {
     }
 }
 
-impl ExitClient for BinanceClient {
+impl FlatClient for BinanceClient {
     async fn cancel(&self, order: &Order) -> Result<Order> {
         if order.order_type == OrderType::Stop {
             return self.cancel_stop_order(order).await;

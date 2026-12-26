@@ -33,7 +33,7 @@ impl Exchange for RecordingExchange {
     fn cancel_order(&self, o: Order) {
         self.canceled.lock().push(o.id);
     }
-    fn exit_position(&self, open_orders: Vec<Order>, position: Decimal) {
+    fn flat_position(&self, open_orders: Vec<Order>, position: Decimal) {
         for o in open_orders {
             self.cancel_order(o);
         }

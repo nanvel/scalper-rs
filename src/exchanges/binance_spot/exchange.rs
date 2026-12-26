@@ -106,7 +106,7 @@ impl Exchange for BinanceSpotExchange {
         ));
     }
 
-    fn exit_position(&self, _open_orders: Vec<Order>, _position: Decimal) {
+    fn flat_position(&self, _open_orders: Vec<Order>, _position: Decimal) {
         let _ = self.logs_sender.send(Log::new(
             LogLevel::Warning,
             format!("Trading is not supported on {}", self.name()),

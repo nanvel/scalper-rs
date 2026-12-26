@@ -1,5 +1,5 @@
 use super::client::{BinanceClient, Fees};
-use super::exit::exit;
+use super::flat::flat_position;
 use super::market_stream::start_market_stream;
 use super::open_interest_stream::start_open_interest_stream;
 use super::orders_stream::start_orders_stream;
@@ -17,7 +17,7 @@ use std::thread;
 use std::time::Duration;
 use tokio::time::sleep;
 
-/// Long enough for an exit whose cancels time out and whose close is slow to answer.
+/// Long enough for a flatten whose cancels time out and whose close is slow to answer.
 const PENDING_TIMEOUT: Duration = Duration::from_secs(25);
 
 pub struct BinanceUSDFuturesExchange {
@@ -197,13 +197,13 @@ impl Exchange for BinanceUSDFuturesExchange {
         });
     }
 
-    fn exit_position(&self, open_orders: Vec<Order>, position: Decimal) {
+    fn flat_position(&self, open_orders: Vec<Order>, position: Decimal) {
         let client = self.client.clone();
         let orders_sender = self.orders_sender.clone();
         let logs_sender = self.logs_sender.clone();
         let runtime = self.runner.handle();
         self.pending.spawn(move || {
-            runtime.block_on(exit(
+            runtime.block_on(flat_position(
                 client.as_ref(),
                 open_orders,
                 position,
