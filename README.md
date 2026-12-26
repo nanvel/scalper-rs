@@ -2,7 +2,7 @@
 
 A desktop app for scalping (trading) written in Rust.
 
-![ui 2025-12-25](https://github.com/nanvel/scalper-rs/releases/download/1.0.0/ui_20260103.png)
+![ui 2026-12-26](https://github.com/nanvel/scalper-rs/releases/download/1.3.0/ui_20261226.png)
 
 ## Running the app
 
