@@ -19,6 +19,8 @@ const OI_BAR_WIDTH: i32 = 2;
 /// Distance from the volume bar's left edge to the open interest bar's. The gap between them
 /// holds the vertical crosshair line.
 const OI_BAR_OFFSET: i32 = 7;
+/// Length of the triggered volume alert line: about the last two candles.
+const TRIGGERED_LINE_WIDTH: f32 = 30.0;
 
 /// Volume and open interest extremes over the visible candles, used to scale the bars.
 struct VolumeRange {
@@ -249,8 +251,9 @@ impl Renderer {
         }
     }
 
-    /// The volume alert level with its volume, and the last triggered level (thicker), across
-    /// the volume pane. The label is on the left, clear of the current candle.
+    /// The volume alert level with its volume, across the volume pane, and the last triggered
+    /// level as a short thick line at the right edge. The label is on the left, clear of the
+    /// current candle.
     fn draw_volume_alerts(&mut self, level: Option<Decimal>, last_triggered: Option<Decimal>) {
         let area = self.layout.candles_area;
         let left = area.left as f32;
@@ -262,7 +265,7 @@ impl Renderer {
             let px = self.volume_scale.volume_to_px(volume);
             if px <= self.layout.volume_height {
                 let y = (area.top + area.height - px) as f32;
-                stroke_hline(&mut dt, left, right, y, color, 2.0);
+                stroke_hline(&mut dt, right - TRIGGERED_LINE_WIDTH, right, y, color, 2.0);
             }
         }
         if let Some(volume) = level {

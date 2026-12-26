@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Volume alerts: Shift+click in the volume pane sets a level for the current interval; it fires once, when the current
-  candle's volume reaches it. `C` clears them along with price alerts
+  candle's volume reaches it, leaving a short line on the right until a new one is set. `C` clears them along with
+  price alerts
 - Vertical crosshair line at the cursor, through the nearest candle and its volume bars
 
 ### Changed
